@@ -379,6 +379,54 @@ async function apiHandler(req, res) {
     }
     try {
         const principal = await authenticate(req);
+        // One-time initialization for the single-school Admin account.
+        // This route runs before school-scoped routes because the Admin token
+        // may not contain schoolId yet.
+        if (req.method === 'POST' && req.path === '/v1/admin/initialize-school-id') {
+            if (config_1.providerConfig.auth() !== 'firebase' || principal.role !== 'admin') {
+                res.status(403).json({ error: 'Firebase school admin account required' });
+                return;
+            }
+            const schoolId = 'mentor-driving-london';
+            const store = await database();
+            const adminProfile = await store.get('users', principal.uid);
+            if (!adminProfile || adminProfile.active === false ||
+                !['admin', 'location_admin'].includes(String(adminProfile.role || ''))) {
+                res.status(403).json({ error: 'Active admin profile required' });
+                return;
+            }
+            const publicSchool = await store.get('public_info', 'school');
+            if (String(publicSchool?.schoolId || '') !== schoolId) {
+                res.status(409).json({ error: 'Public school configuration does not match the target school ID' });
+                return;
+            }
+            const currentSchoolId = String(adminProfile.schoolId || adminProfile.school_id || '');
+            if (currentSchoolId && currentSchoolId !== schoolId) {
+                res.status(409).json({ error: 'Admin profile already belongs to a different school' });
+                return;
+            }
+            const authUser = await (0, auth_1.getAuth)().getUser(principal.uid);
+            const existingClaims = authUser.customClaims || {};
+            if (existingClaims.role && !['admin', 'location_admin'].includes(String(existingClaims.role))) {
+                res.status(403).json({ error: 'Firebase account role is not admin' });
+                return;
+            }
+            await (0, auth_1.getAuth)().setCustomUserClaims(principal.uid, {
+                ...existingClaims,
+                role: 'admin',
+                schoolId,
+            });
+            await store.update('users', principal.uid, {
+                schoolId,
+                updatedAt: new Date().toISOString(),
+            });
+            res.status(200).json({
+                success: true,
+                message: 'Admin school ID initialized. Sign out and sign in again.',
+                schoolId,
+            });
+            return;
+        }
         if (req.method === 'POST' && req.path === '/v1/storage/upload-image') {
             const purpose = String(req.headers['x-image-purpose'] || '');
             const allowedPurposes = ['student-profile', 'instructor-profile', 'vehicle-image', 'success-story', 'school-logo', 'school-banner'];
