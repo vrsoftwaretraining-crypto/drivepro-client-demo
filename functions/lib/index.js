@@ -1,7 +1,7 @@
 "use strict";
 // Developed by @Ramana Code Softwares
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.notifyCertificateAvailable = exports.notifyCourseCompletion = exports.notifyPaymentReceived = exports.notifyInstructorRegistration = exports.notifyStudentRegistration = exports.api = exports.adminDeleteUser = exports.adminResetPassword = exports.expireBookingHolds = exports.confirmBookingPayment = exports.createSchoolAccount = exports.submitBookingRequest = exports.getPublicCatalog = exports.callWebhook = void 0;
+exports.notifyCertificateAvailable = exports.notifyCourseCompletion = exports.notifyPaymentReceived = exports.notifyInstructorRegistration = exports.notifyStudentRegistration = exports.api = exports.adminDeleteUser = exports.adminResetPassword = exports.expireBookingHolds = exports.confirmBookingPayment = exports.createSchoolAccount = exports.initializeAdminSchoolId = exports.submitBookingRequest = exports.getPublicCatalog = exports.callWebhook = void 0;
 const node_crypto_1 = require("node:crypto");
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
@@ -633,6 +633,51 @@ exports.submitBookingRequest = (0, https_1.onCall)({ region: "asia-south1", maxI
  * current administrator session is never replaced. Student accounts remain
  * inactive until payment confirmation; instructors are active immediately.
  */
+/**
+ * One-time Admin school ID initialization.
+ * Run while signed in as the active administrator.
+ * Existing Firebase custom claims are preserved.
+ */
+exports.initializeAdminSchoolId = (0, https_1.onCall)({ region: "asia-south1", maxInstances: 2 }, async (request) => {
+    const uid = requireAdmin(request);
+    await assertAdmin(uid);
+    const schoolId = "mentor-driving-london";
+    const adminRef = db.collection("users").doc(uid);
+    const [adminSnap, publicSchoolSnap, authUser] = await Promise.all([
+        adminRef.get(),
+        db.collection("public_info").doc("school").get(),
+        (0, auth_1.getAuth)().getUser(uid),
+    ]);
+    if (!adminSnap.exists) {
+        throw new https_1.HttpsError("not-found", "Admin profile not found.");
+    }
+    const currentSchoolId = firstString(adminSnap.data()?.schoolId, adminSnap.data()?.school_id);
+    if (currentSchoolId && currentSchoolId !== schoolId) {
+        throw new https_1.HttpsError("failed-precondition", "Admin profile already has a different school ID.");
+    }
+    if (firstString(publicSchoolSnap.data()?.schoolId) !== schoolId) {
+        throw new https_1.HttpsError("failed-precondition", "Public school ID does not match the configured school ID.");
+    }
+    const existingClaims = authUser.customClaims || {};
+    if (existingClaims.role && existingClaims.role !== "admin") {
+        throw new https_1.HttpsError("permission-denied", "Firebase account role is not admin.");
+    }
+    await (0, auth_1.getAuth)().setCustomUserClaims(uid, {
+        ...existingClaims,
+        role: "admin",
+        schoolId,
+    });
+    await adminRef.update({
+        schoolId,
+        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+    });
+    firebase_functions_1.logger.info("Admin school ID initialized", { uid, schoolId });
+    return {
+        success: true,
+        message: "Admin school ID initialized successfully.",
+        schoolId,
+    };
+});
 exports.createSchoolAccount = (0, https_1.onCall)({ region: "asia-south1", maxInstances: 5 }, async (request) => {
     const uid = requireAdmin(request);
     await assertAdmin(uid);

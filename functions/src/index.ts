@@ -684,6 +684,75 @@ export const submitBookingRequest = onCall(
  * current administrator session is never replaced. Student accounts remain
  * inactive until payment confirmation; instructors are active immediately.
  */
+/**
+ * One-time Admin school ID initialization.
+ * Run while signed in as the active administrator.
+ * Existing Firebase custom claims are preserved.
+ */
+export const initializeAdminSchoolId = onCall(
+  { region: "asia-south1", maxInstances: 2 },
+  async (request) => {
+    const uid = requireAdmin(request);
+    await assertAdmin(uid);
+
+    const schoolId = "mentor-driving-london";
+    const adminRef = db.collection("users").doc(uid);
+    const [adminSnap, publicSchoolSnap, authUser] = await Promise.all([
+      adminRef.get(),
+      db.collection("public_info").doc("school").get(),
+      getAuth().getUser(uid),
+    ]);
+
+    if (!adminSnap.exists) {
+      throw new HttpsError("not-found", "Admin profile not found.");
+    }
+
+    const currentSchoolId = firstString(
+      adminSnap.data()?.schoolId,
+      adminSnap.data()?.school_id
+    );
+    if (currentSchoolId && currentSchoolId !== schoolId) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Admin profile already has a different school ID."
+      );
+    }
+
+    if (firstString(publicSchoolSnap.data()?.schoolId) !== schoolId) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Public school ID does not match the configured school ID."
+      );
+    }
+
+    const existingClaims = authUser.customClaims || {};
+    if (existingClaims.role && existingClaims.role !== "admin") {
+      throw new HttpsError(
+        "permission-denied",
+        "Firebase account role is not admin."
+      );
+    }
+
+    await getAuth().setCustomUserClaims(uid, {
+      ...existingClaims,
+      role: "admin",
+      schoolId,
+    });
+
+    await adminRef.update({
+      schoolId,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    logger.info("Admin school ID initialized", { uid, schoolId });
+    return {
+      success: true,
+      message: "Admin school ID initialized successfully.",
+      schoolId,
+    };
+  }
+);
+
 export const createSchoolAccount = onCall(
   { region: "asia-south1", maxInstances: 5 },
   async (request) => {

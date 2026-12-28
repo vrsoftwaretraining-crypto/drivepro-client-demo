@@ -59,11 +59,16 @@ function adapt(req, res) {
     req.on('end', () => {
         if (res.writableEnded)
             return;
-        const raw = Buffer.concat(chunks).toString('utf8');
+        const rawBuffer = Buffer.concat(chunks);
+        const raw = rawBuffer.toString('utf8');
+        const contentType = String(req.headers['content-type'] || '').toLowerCase();
         const query = Object.fromEntries(url.searchParams.entries());
         let body = {};
         try {
-            body = raw && (req.headers['content-type'] || '').includes('application/json') ? JSON.parse(raw) : {};
+            if (contentType.includes('application/json'))
+                body = raw ? JSON.parse(raw) : {};
+            else if (contentType.startsWith('application/octet-stream'))
+                body = rawBuffer;
         }
         catch {
             sendJson(res, 400, { error: 'Invalid JSON body' });

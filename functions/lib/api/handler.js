@@ -1,4 +1,7 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getDatabaseProvider = getDatabaseProvider;
 exports.apiHandler = apiHandler;
@@ -10,6 +13,7 @@ const auth_provider_1 = require("../providers/auth.provider");
 const firestore_database_1 = require("../providers/firestore.database");
 const postgresql_database_1 = require("../providers/postgresql.database");
 const s3_storage_1 = require("../providers/s3-storage");
+const sharp_1 = __importDefault(require("sharp"));
 const collections = new Set([
     'students', 'instructors', 'vehicles', 'payments', 'attendance', 'bookings', 'lessons',
     'certificates', 'success_stories', 'locations', 'expenses', 'instructor_payouts', 'call_enquiries', 'activity_logs', 'notifications', 'audit_logs', 'school_settings',
@@ -161,7 +165,7 @@ async function apiHandler(req, res) {
     if (origins.includes('*') || origins.includes(origin))
         res.setHeader('Access-Control-Allow-Origin', origins.includes('*') ? '*' : origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Image-Purpose');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') {
         res.status(204).end();
@@ -178,6 +182,23 @@ async function apiHandler(req, res) {
         return;
     }
     // Read-only public catalogue. No private student, payment, or account data is exposed.
+    // Stable media URLs let the R2 public hostname change without rewriting Firestore records.
+    if (req.method === 'GET' && req.path === '/v1/media') {
+        const objectPath = String(req.query?.objectPath || '');
+        if (config_1.providerConfig.storage() !== 's3' || !objectPath.startsWith('drivepro/') || objectPath.includes('..') || !(0, s3_storage_1.isPublicS3Object)(objectPath)) {
+            res.status(404).json({ error: 'Media object was not found' });
+            return;
+        }
+        const target = (0, s3_storage_1.s3PublicUrl)(objectPath);
+        if (!target) {
+            res.status(503).json({ error: 'Public R2 media domain is not configured' });
+            return;
+        }
+        res.setHeader('Location', target);
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.status(302).end();
+        return;
+    }
     if (req.method === 'GET' && req.path === '/v1/public/catalog') {
         try {
             const store = await database();
@@ -358,6 +379,111 @@ async function apiHandler(req, res) {
     }
     try {
         const principal = await authenticate(req);
+        if (req.method === 'POST' && req.path === '/v1/storage/upload-image') {
+            const purpose = String(req.headers['x-image-purpose'] || '');
+            const allowedPurposes = ['student-profile', 'instructor-profile', 'vehicle-image', 'success-story', 'school-logo', 'school-banner'];
+            if (!allowedPurposes.includes(purpose)) {
+                res.status(400).json({ error: 'Unsupported image upload purpose' });
+                return;
+            }
+            if (['vehicle-image', 'success-story', 'school-logo', 'school-banner'].includes(purpose) && principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
+                return;
+            }
+            if (purpose === 'student-profile' && principal.role !== 'student' && principal.role !== 'admin') {
+                res.status(403).json({ error: 'Student or admin role required' });
+                return;
+            }
+            if (purpose === 'instructor-profile' && principal.role !== 'instructor' && principal.role !== 'admin') {
+                res.status(403).json({ error: 'Instructor or admin role required' });
+                return;
+            }
+            const input = Buffer.isBuffer(req.body) ? req.body : Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.alloc(0);
+            if (!input.length) {
+                res.status(400).json({ error: 'Image bytes are required' });
+                return;
+            }
+            if (input.length > 5 * 1024 * 1024) {
+                res.status(413).json({ error: 'Image must be 5 MB or smaller' });
+                return;
+            }
+            let output;
+            try {
+                const image = (0, sharp_1.default)(input, { limitInputPixels: 25_000_000, animated: false });
+                const metadata = await image.metadata();
+                if (!['jpeg', 'png', 'webp'].includes(String(metadata.format))) {
+                    res.status(415).json({ error: 'Only JPG, PNG and WebP images are supported' });
+                    return;
+                }
+                const maxDimension = ['student-profile', 'instructor-profile', 'school-logo'].includes(purpose) ? 800 : 1600;
+                output = await image.rotate().resize({ width: maxDimension, height: maxDimension, fit: 'inside', withoutEnlargement: true }).webp({ quality: 80, effort: 4 }).toBuffer();
+            }
+            catch (error) {
+                res.status(400).json({ error: 'The selected file is not a valid supported image' });
+                return;
+            }
+            const objectPath = `drivepro/${principal.schoolId || 'school'}/${principal.uid}/${purpose}/${(0, node_crypto_1.randomUUID)()}.webp`;
+            let imageUrl = '';
+            if (config_1.providerConfig.storage() === 's3') {
+                const mediaBase = (process.env.MEDIA_BASE_URL || '').replace(/\/$/, '');
+                const publicUrl = (0, s3_storage_1.s3PublicUrl)(objectPath);
+                if (!mediaBase || !mediaBase.startsWith('https://') || !publicUrl) {
+                    res.status(503).json({ error: 'Configure HTTPS MEDIA_BASE_URL, S3_PUBLIC_BASE_URL and S3_PUBLIC_BUCKET before uploading R2 images' });
+                    return;
+                }
+                const uploadUrl = (0, s3_storage_1.presignS3Object)('PUT', objectPath, 600, 'image/webp');
+                const uploaded = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/webp' }, body: new Uint8Array(output) });
+                if (!uploaded.ok) {
+                    res.status(502).json({ error: `Cloudflare R2 upload failed (${uploaded.status})` });
+                    return;
+                }
+                imageUrl = `${mediaBase}/v1/media?objectPath=${encodeURIComponent(objectPath)}`;
+            }
+            else if (config_1.providerConfig.storage() === 'firebase_storage') {
+                const token = (0, node_crypto_1.randomUUID)();
+                const file = (0, storage_1.getStorage)().bucket(process.env.FIREBASE_STORAGE_BUCKET || undefined).file(objectPath);
+                await file.save(output, { resumable: false, metadata: { contentType: 'image/webp', cacheControl: 'public, max-age=31536000, immutable', metadata: { firebaseStorageDownloadTokens: token } } });
+                const bucketName = process.env.FIREBASE_STORAGE_BUCKET || file.bucket.name;
+                imageUrl = `https://firebasestorage.googleapis.com/v0/b/${bucketName}/o/${encodeURIComponent(objectPath)}?alt=media&token=${token}`;
+            }
+            else if (config_1.providerConfig.storage() === 'cloudinary') {
+                const cloudName = process.env.CLOUDINARY_CLOUD_NAME || '';
+                const apiKey = process.env.CLOUDINARY_API_KEY || '';
+                const apiSecret = process.env.CLOUDINARY_API_SECRET || '';
+                if (!cloudName || !apiKey || !apiSecret) {
+                    res.status(503).json({ error: 'Cloudinary credentials are not configured' });
+                    return;
+                }
+                const folder = objectPath.substring(0, objectPath.lastIndexOf('/'));
+                const publicId = objectPath.substring(objectPath.lastIndexOf('/') + 1).replace(/\.webp$/, '');
+                const timestamp = Math.floor(Date.now() / 1000);
+                const type = 'upload';
+                const params = { folder, public_id: publicId, timestamp, type };
+                const canonical = Object.entries(params).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('&');
+                const signature = (0, node_crypto_1.createHash)('sha1').update(canonical + apiSecret).digest('hex');
+                const form = new FormData();
+                form.set('api_key', apiKey);
+                form.set('timestamp', String(timestamp));
+                form.set('folder', folder);
+                form.set('public_id', publicId);
+                form.set('type', type);
+                form.set('signature', signature);
+                form.set('file', new Blob([new Uint8Array(output)], { type: 'image/webp' }), 'image.webp');
+                const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: 'POST', body: form });
+                const result = await response.json();
+                if (!response.ok || !result.secure_url) {
+                    res.status(502).json({ error: 'Cloudinary image upload failed' });
+                    return;
+                }
+                imageUrl = result.secure_url;
+            }
+            else {
+                res.status(503).json({ error: 'Unsupported image storage provider' });
+                return;
+            }
+            res.status(201).json({ imageUrl, objectPath, format: 'webp', sizeBytes: output.length, width: (await (0, sharp_1.default)(output).metadata()).width, height: (await (0, sharp_1.default)(output).metadata()).height });
+            return;
+        }
         if (req.method === 'POST' && req.path === '/v1/storage/download-url') {
             const objectPath = String(req.body?.objectPath || '');
             const allowedPrefix = `drivepro/${principal.schoolId}/${principal.uid}/`;
