@@ -1,4 +1,4 @@
-# DrivePro production API on Render (same deployment pattern as Nari Shakthi).
+﻿# DrivePro production API on Render (same deployment pattern as Nari Shakthi).
 # Create a Render Blueprint from this repository. Render will deploy only ./functions.
 services:
   - type: web
@@ -17,7 +17,7 @@ services:
       - key: AUTH_PROVIDER
         value: firebase
       - key: STORAGE_PROVIDER
-        value: s3
+        value: cloudinary
       - key: FIREBASE_PROJECT_ID
         value: drivingschool-3fc49
       - key: FIREBASE_STORAGE_BUCKET
@@ -78,3 +78,6 @@ services:
         value: "100000"
       - key: API_MAX_BODY_BYTES
         value: "10485760"
+
+
+
