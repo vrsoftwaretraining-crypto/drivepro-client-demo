@@ -1,0 +1,42 @@
+DrivePro – Progress Snapshot and Remaining Work
+Date: 26-12-2026
+
+IMPORTANT DELIVERY STATUS
+This ZIP is the latest available source snapshot: DrivePro_NariStyle_ProviderConfig_R2_Updated.zip.
+The temporary working directory containing the later in-session JWT edits was not present in the current runtime, so those unpersisted edits could not be included or verified in this archive. This is NOT the completed Final ZIP and must not be treated as a production-ready release.
+
+WHAT IS PRESENT IN THIS SNAPSHOT
+- Flutter Driving School project source and existing screens/modules.
+- Node/TypeScript backend source under functions/.
+- Existing provider/configuration groundwork for Firestore, PostgreSQL, Firebase/JWT verification, S3-compatible storage, and notification providers as present in this source snapshot.
+- Existing Firebase/Render configuration and deployment/setup documents.
+- Existing backup/restore implementation (known limitation: backup currently does not include binary asset bytes).
+
+WORK DISCUSSED / PARTIALLY IMPLEMENTED IN A PRIOR WORKING SESSION (NOT VERIFIED IN THIS ZIP)
+- JWT login/refresh/logout/password-reset service and API routes were added in a temporary working tree, but that tree is unavailable now and these changes are NOT included here.
+- JWT verifier hardening, PostgreSQL index/ID-filter changes, and a limited GBP UI adjustment were also described as edits in that temporary tree; they are NOT confirmed in this ZIP.
+
+REMAINING WORK BEFORE A TRUE FINAL RELEASE
+1. Migrate all Flutter business modules (Student, Instructor, Admin, Attendance, Payments, Bookings, Certificates, Backup/Restore, etc.) to the common API; remove direct Firebase SDK use from business logic.
+2. Complete matching Firestore and PostgreSQL API behavior, transactions, indexes, constraints, permissions, and integration tests.
+3. Complete and test Firebase/JWT authentication lifecycle: login, refresh rotation, logout/revocation, password reset, role permissions, secure first-admin bootstrap, and existing-account credential migration.
+4. Complete Cloudinary/R2 private upload/download/signing and binary-file backup/restore.
+5. Complete configurable Brevo/email and Twilio/SMS event notifications for student registration, instructor registration, payment received, and course completion; include certificate attachment or secure link.
+6. Apply GBP (£) consistently to all relevant UI, payments, reports, receipts, and dashboards.
+7. Finish responsive/professional Student, Instructor, and Admin UI consistency.
+8. Add fresh-install and deployment documentation for Firebase Hosting, Render, Firestore/PostgreSQL, R2, Brevo, and Twilio.
+9. Run and record TypeScript build/tests, Flutter analyze, Flutter web release build, provider integration tests, auth tests, notification tests, and backup/restore tests.
+
+VALIDATION LIMITATIONS
+- In the prior session, npm dependency installation timed out and TypeScript build could not be confirmed.
+- Flutter/Dart SDK was unavailable in the build container; Flutter analyze and web release build were not run.
+- No production provider integration tests were completed.
+
+RECOMMENDED ENVIRONMENT DEFAULTS
+DATABASE_PROVIDER=firestore
+AUTH_PROVIDER=firebase
+STORAGE_PROVIDER=s3
+EMAIL_PROVIDER=brevo
+SMS_PROVIDER=twilio
+
+Use this snapshot for source inspection/development only. Do not deploy it as the requested final production-ready release until the remaining work and validation are complete.

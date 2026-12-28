@@ -1,0 +1,32 @@
+.firebase/
+.local-appdata/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+**/build/
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.bak
+
+node_modules/
+**/node_modules/
+
+# Generated and local files
+.firebase/
+.local-appdata/
+.dart_tool/
+build/
+**/build/
+node_modules/
+**/node_modules/
+.idea/
+*.iml
+*.bak
+*-debug.log
+firestore-debug.log
+
+lib/features/schedule/presentation/schedule_page - Copy.dart

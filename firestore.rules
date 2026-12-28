@@ -1,0 +1,403 @@
+// Developed by @Ramana Code Softwares
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function activeUser() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc().active == true;
+    }
+
+    // Main (head-office) admin: sees and changes everything in every location.
+    function isMainAdmin() {
+      return activeUser() && userDoc().role == 'admin';
+    }
+
+    // Location admin = operator of one location office.
+    function isLocationAdmin() {
+      return activeUser() && userDoc().role == 'location_admin';
+    }
+
+    function myLocation() {
+      return userDoc().locationId;
+    }
+
+    // Any back-office user (main admin or location admin). Collections that are not split by location
+    // (schedule, booking requests, enquiries, reminders, lessons, attendance) are open to both.
+    function isAdmin() {
+      return isMainAdmin() || isLocationAdmin();
+    }
+
+    // Records split by location (students, instructors, vehicles, payments, expenses, payouts):
+    // the super admin reaches all of them, a location admin only reads their own location.
+    function inMyLocation(data) {
+      return isMainAdmin() || (isLocationAdmin() && data.locationId == myLocation());
+    }
+
+    function isInstructor() {
+      return activeUser() && userDoc().role == 'instructor';
+    }
+
+    function isStudent() {
+      return activeUser() && userDoc().role == 'student';
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isMainAdmin()
+        || (isLocationAdmin() && resource.data.locationId == myLocation()));
+      allow create, update, delete: if isMainAdmin();
+      // First-run bootstrap: the very first admin can create their own profile
+      // (only while system/bootstrap does not exist yet).
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.role == 'admin'
+        && !exists(/databases/$(database)/documents/system/bootstrap);
+      // A user may only finish their own first-login setup.
+      allow update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['securityQuestionsSet', 'mustChangePassword', 'updatedAt'])
+        && request.resource.data.mustChangePassword == false
+        && request.resource.data.securityQuestionsSet == true;
+      allow update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'photoUrl', 'updatedAt'])
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.schoolId == resource.data.schoolId;
+    }
+
+    match /system/{docId} {
+      allow get: if true;
+      allow create: if signedIn() && docId == 'bootstrap'
+        && !exists(/databases/$(database)/documents/system/bootstrap);
+    }
+
+    // username/email -> login email. Public get only (no listing).
+    match /login_index/{key} {
+      allow get: if true;
+      allow create, update, delete: if isMainAdmin();
+      // A location admin can add logins for new members and remove the ones of their own location.
+      allow create: if isLocationAdmin();
+      allow delete: if isLocationAdmin()
+        && get(/databases/$(database)/documents/users/$(resource.data.uid)).data.locationId == myLocation();
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+        && key == request.auth.token.email.lower();
+      allow update: if signedIn() && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid;
+    }
+
+    // Salted/iterated hashes of security answers (see docs for the trade-off).
+    match /recovery/{uid} {
+      allow get: if true;
+      allow create, update: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Public-safe mirrors written by admin (no phone / licence data).
+    match /public_instructors/{id} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (isInstructor() && id == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoUrl'])
+        && request.resource.data.photoUrl is string);
+    }
+    match /activity_logs/{activityId} {
+      allow read: if isAdmin() && inMyLocation(resource.data);
+      allow write: if false;
+    }
+    match /backup_logs/{logId} {
+      allow read: if isMainAdmin();
+      allow write: if false;
+    }
+
+    match /success_stories/{storyId} {
+      allow read: if resource.data.active == true || isMainAdmin();
+      allow create, update, delete: if isMainAdmin();
+    }
+
+    match /public_vehicles/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /public_info/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /students/{studentId} {
+      allow read: if inMyLocation(resource.data)
+        || (isInstructor() && resource.data.assignedInstructorId == request.auth.uid)
+        || (isStudent() && resource.data.userId == request.auth.uid);
+      allow create, delete: if isMainAdmin();
+      allow update: if isMainAdmin() || (isStudent() && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'photoUrl', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.phone is string
+        && request.resource.data.photoUrl is string);
+    }
+
+    // Public website receives a sanitized catalogue from getPublicCatalog.
+    // Keep source records private because they contain instructor contact/licence data.
+    match /instructors/{instructorId} {
+      // Main/location admins can read instructors in their permitted scope.
+      // An instructor may also read only their own profile (the instructor
+      // document id is the same Firebase Auth uid used by the portal).
+      allow read: if inMyLocation(resource.data)
+        || (isInstructor() && instructorId == request.auth.uid);
+      allow create, delete: if isMainAdmin();
+      allow update: if isMainAdmin() || (isInstructor() && instructorId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'photoUrl', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.phone is string
+        && request.resource.data.photoUrl is string);
+    }
+
+    match /vehicles/{vehicleId} {
+      allow read: if inMyLocation(resource.data);
+      allow create, update, delete: if isMainAdmin();
+    }
+
+    match /lessons/{lessonId} {
+      allow read: if inMyLocation(resource.data)
+        || (isInstructor() && resource.data.instructorId == request.auth.uid)
+        || (isStudent() && resource.data.studentUserId == request.auth.uid);
+      allow create: if isMainAdmin() || (isLocationAdmin() && request.resource.data.locationId == myLocation());
+      allow update: if isMainAdmin()
+        || (isLocationAdmin() && resource.data.locationId == myLocation() && request.resource.data.locationId == myLocation());
+      allow delete: if isMainAdmin() || (isLocationAdmin() && resource.data.locationId == myLocation());
+    }
+
+    match /payments/{paymentId} {
+      allow read: if inMyLocation(resource.data)
+        || (isStudent() && resource.data.studentUserId == request.auth.uid);
+      allow create, update, delete: if isMainAdmin();
+    }
+
+    // Branches of the school. Only the main admin creates them.
+    match /locations/{locationId} {
+      allow read: if isMainAdmin() || (isLocationAdmin() && locationId == myLocation());
+      allow create, update, delete: if isMainAdmin();
+    }
+
+    // Running expenses (petrol, repairs, rent ...). Location admins see and enter their own location only.
+    match /expenses/{expenseId} {
+      allow read: if inMyLocation(resource.data);
+      allow create: if isMainAdmin() || (isLocationAdmin() && request.resource.data.locationId == myLocation());
+      allow update: if isMainAdmin()
+        || (isLocationAdmin() && resource.data.locationId == myLocation() && request.resource.data.locationId == myLocation());
+      allow delete: if inMyLocation(resource.data);
+    }
+
+    // Fees paid to instructors. An instructor can read their own.
+    match /instructor_payouts/{payoutId} {
+      allow read: if inMyLocation(resource.data)
+        || (isInstructor() && resource.data.instructorId == request.auth.uid);
+      allow create, update, delete: if isMainAdmin();
+    }
+
+    function assignedLessonData(lessonId) {
+      return get(/databases/$(database)/documents/lessons/$(lessonId)).data;
+    }
+
+    // Older lessons may not have had locationId stamped. In that case, use the
+    // signed-in staff member's own location; location admins are still blocked
+    // by inMyLocation() unless the lesson itself belongs to their location.
+    function attendanceLocationMatches(lessonData) {
+      return (('locationId' in lessonData) && lessonData.locationId is string
+          && lessonData.locationId == request.resource.data.locationId)
+        || ((!('locationId' in lessonData) || lessonData.locationId == '')
+          && request.resource.data.locationId == userDoc().locationId);
+    }
+
+    function instructorCanCreateAttendance(attendanceId) {
+      return isInstructor()
+        && request.resource.data.attendanceType == 'student'
+        && request.resource.data.lessonId is string
+        && request.resource.data.lessonId == attendanceId
+        && exists(/databases/$(database)/documents/lessons/$(request.resource.data.lessonId))
+        && (assignedLessonData(request.resource.data.lessonId).instructorUserId == request.auth.uid
+          || assignedLessonData(request.resource.data.lessonId).instructorId == request.auth.uid)
+        && request.resource.data.instructorUserId == request.auth.uid
+        && request.resource.data.studentId == assignedLessonData(request.resource.data.lessonId).studentId
+        && request.resource.data.studentName == assignedLessonData(request.resource.data.lessonId).studentName
+        && request.resource.data.instructorName == assignedLessonData(request.resource.data.lessonId).instructorName
+        && request.resource.data.lessonAt == assignedLessonData(request.resource.data.lessonId).startAt
+        && request.resource.data.lessonAt <= request.time
+        && request.resource.data.studentUserId == (assignedLessonData(request.resource.data.lessonId).studentUserId == ''
+          ? assignedLessonData(request.resource.data.lessonId).studentId
+          : assignedLessonData(request.resource.data.lessonId).studentUserId)
+        && request.resource.data.subjectUserId == request.resource.data.studentUserId
+        && request.resource.data.subjectName == request.resource.data.studentName
+        && attendanceLocationMatches(assignedLessonData(request.resource.data.lessonId))
+        && assignedLessonData(request.resource.data.lessonId).status != 'cancelled'
+        && request.resource.data.status in ['present', 'late', 'absent', 'excused'];
+    }
+
+    function validAdminAttendance(attendanceId) {
+      return request.resource.data.lessonId is string
+        && exists(/databases/$(database)/documents/lessons/$(request.resource.data.lessonId))
+        && request.resource.data.studentId == assignedLessonData(request.resource.data.lessonId).studentId
+        && request.resource.data.studentName == assignedLessonData(request.resource.data.lessonId).studentName
+        && request.resource.data.instructorName == assignedLessonData(request.resource.data.lessonId).instructorName
+        && request.resource.data.lessonAt == assignedLessonData(request.resource.data.lessonId).startAt
+        && request.resource.data.lessonAt <= request.time
+        && request.resource.data.studentUserId == (assignedLessonData(request.resource.data.lessonId).studentUserId == ''
+          ? assignedLessonData(request.resource.data.lessonId).studentId
+          : assignedLessonData(request.resource.data.lessonId).studentUserId)
+        && request.resource.data.instructorUserId == (assignedLessonData(request.resource.data.lessonId).instructorUserId == ''
+          ? assignedLessonData(request.resource.data.lessonId).instructorId
+          : assignedLessonData(request.resource.data.lessonId).instructorUserId)
+        && attendanceLocationMatches(assignedLessonData(request.resource.data.lessonId))
+        && assignedLessonData(request.resource.data.lessonId).status != 'cancelled'
+        && request.resource.data.status in ['present', 'late', 'absent', 'excused']
+        && request.resource.data.attendanceType in ['student', 'instructor']
+        && ((request.resource.data.attendanceType == 'student' && request.resource.data.subjectUserId == request.resource.data.studentUserId
+          && request.resource.data.subjectName == request.resource.data.studentName)
+          || (request.resource.data.attendanceType == 'instructor' && request.resource.data.subjectUserId == request.resource.data.instructorUserId
+          && request.resource.data.subjectName == request.resource.data.instructorName))
+        && ((request.resource.data.attendanceType == 'student' && attendanceId == request.resource.data.lessonId)
+          || (request.resource.data.attendanceType == 'instructor' && attendanceId == request.resource.data.lessonId + '__instructor'))
+        && inMyLocation(assignedLessonData(request.resource.data.lessonId));
+    }
+
+    match /attendance/{attendanceId} {
+      allow read: if inMyLocation(resource.data)
+        || (isInstructor() && (resource.data.instructorUserId == request.auth.uid
+          || resource.data.subjectUserId == request.auth.uid))
+        || (isStudent() && resource.data.studentUserId == request.auth.uid);
+      // Admins can mark both student and instructor attendance, but only against a real,
+      // non-cancelled lesson record in their permitted location.
+      allow create: if (isAdmin() && validAdminAttendance(attendanceId))
+        || (!exists(/databases/$(database)/documents/attendance/$(attendanceId))
+          && request.resource.data.lessonId == attendanceId
+          && instructorCanCreateAttendance(attendanceId));
+      // Instructors cannot change a saved record. Admins may correct it within scope.
+      allow update: if isAdmin() && validAdminAttendance(attendanceId);
+      allow delete: if isMainAdmin() || (isLocationAdmin() && resource.data.locationId == myLocation());
+    }
+
+    match /reminders/{reminderId} {
+      allow read: if isAdmin()
+        || (isStudent() && resource.data.userId == request.auth.uid)
+        || (isInstructor() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Telephony settings are admin-only. Provider API credentials are never stored here;
+    // they stay in Firebase Functions secrets.
+    match /call_automation_settings/{settingId} {
+      // Auto SMS configuration is school-wide and can only be changed/read by the main school admin.
+      allow read, write: if isMainAdmin();
+    }
+
+    match /call_enquiries/{enquiryId} {
+      // Main admin can manage all enquiries. Location admins are limited to
+      // records explicitly stamped with their own locationId.
+      allow read: if isMainAdmin()
+        || (isLocationAdmin() && resource.data.locationId == myLocation());
+      allow update: if isMainAdmin()
+        || (isLocationAdmin() && resource.data.locationId == myLocation()
+          && request.resource.data.locationId == myLocation()
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['followUpStatus', 'followUpNotes', 'updatedAt', 'archived', 'archivedAt', 'archivedBy']));
+      allow create: if isMainAdmin()
+        || (isLocationAdmin() && request.resource.data.locationId == myLocation());
+      // Only the main school admin may permanently remove call/SMS history.
+      allow delete: if isMainAdmin();
+      // Public "call me back" form (web_enquiry) – validated, size-limited.
+      allow create: if request.resource.data.source == 'web_enquiry'
+        && request.resource.data.keys().hasOnly(['source', 'callerName', 'phoneNumber',
+            'callStatus', 'smsStatus', 'instructorId', 'instructorName', 'slotLabel',
+            'message', 'followUpStatus', 'receivedAt'])
+        && request.resource.data.callerName is string && request.resource.data.callerName.size() <= 100
+        && request.resource.data.phoneNumber is string && request.resource.data.phoneNumber.size() <= 20
+        && request.resource.data.message.size() <= 500
+        && request.resource.data.receivedAt == request.time;
+    }
+
+    match /booking_requests/{requestId} {
+      allow read: if isAdmin()
+        || (activeUser() && resource.data.studentUserId == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+      // Public booking is a queue request. Multiple visitors may request the
+      // same slot; only an admin confirmation creates the actual booking.
+      allow create: if request.resource.data.status == 'pending_admin_contact'
+        && request.resource.data.paymentStatus == 'unpaid'
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'email', 'pickupAddress', 'course',
+            'instructorId', 'instructorName', 'vehicleId', 'vehicleRegistration', 'anyInstructor',
+            'startAt', 'durationMinutes', 'status', 'paymentStatus', 'createdAt'])
+        && request.resource.data.pickupAddress is string
+        && request.resource.data.pickupAddress.size() >= 5
+        && request.resource.data.pickupAddress.size() <= 300
+        && request.resource.data.name is string && request.resource.data.name.size() <= 100
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 10
+        && request.resource.data.phone.size() <= 20
+        && request.resource.data.email is string
+        && (request.resource.data.email == '' || request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$'))
+        && request.resource.data.startAt > request.time
+        && request.resource.data.createdAt is timestamp;
+    }
+
+    match /booking_slots/{slotId} {
+      allow read: if true; // public slot board (no personal data stored here)
+      // CRITICAL: public booking is a queue request only.
+      // A visitor/customer must NEVER be able to create a booking_slots
+      // document. The only code path that writes status=booked is the
+      // admin confirmBooking transaction.
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Schedule module: public booking is a queue request. A pending request
+    // never changes the schedule slot. Only an admin confirmation changes
+    // schedule_slots.status to booked.
+    // ------------------------------------------------------------------
+    match /schedule_slots/{slotId} {
+      allow read: if true;
+      allow create: if isMainAdmin() || (isLocationAdmin() && request.resource.data.locationId == myLocation());
+      allow update, delete: if isMainAdmin() || (isLocationAdmin() && resource.data.locationId == myLocation());
+    }
+
+    match /slot_bookings/{bookingId} {
+      allow read: if inMyLocation(resource.data)
+        || (signedIn() && resource.data.studentUserId == request.auth.uid);
+      allow create: if isMainAdmin() || (isLocationAdmin() && request.resource.data.locationId == myLocation());
+      allow update: if isMainAdmin()
+        || (isLocationAdmin() && resource.data.locationId == myLocation() && request.resource.data.locationId == myLocation());
+      allow delete: if isMainAdmin() || (isLocationAdmin() && resource.data.locationId == myLocation());
+      // Website/student booking creates only a pending queue request.
+      // The referenced slot must still be available and in the future.
+      allow create: if request.resource.data.keys().hasOnly(['slotId', 'studentUserId', 'studentId', 'name', 'phone',
+            'email', 'notes', 'status', 'startAt', 'durationMinutes', 'location', 'vehicleName', 'instructorId',
+            'instructorName', 'courseName', 'locationId', 'createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 100
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 10 && request.resource.data.phone.size() <= 20
+        && request.resource.data.email is string
+        && (request.resource.data.email == '' || request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$'))
+        && request.resource.data.notes is string && request.resource.data.notes.size() <= 500
+        && (request.resource.data.studentUserId == ''
+            || (signedIn() && request.resource.data.studentUserId == request.auth.uid))
+        && request.resource.data.locationId == get(/databases/$(database)/documents/schedule_slots/$(request.resource.data.slotId)).data.locationId
+        && request.resource.data.createdAt == request.time
+        && get(/databases/$(database)/documents/schedule_slots/$(request.resource.data.slotId)).data.status == 'available'
+        && get(/databases/$(database)/documents/schedule_slots/$(request.resource.data.slotId)).data.startAt > request.time;
+    }
+
+    // Hashed security answers: only Cloud Functions (Admin SDK) may touch these.
+    match /security_questions/{uid} {
+      allow read, write: if false;
+    }
+
+    match /school_settings/{settingId} {
+      // School-wide settings are intentionally visible/editable only to the main school admin.
+      allow read, write: if isMainAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

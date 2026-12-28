@@ -1,0 +1,13 @@
+DrivePro analyzer compatibility patch
+
+This patch updates deprecated Flutter APIs reported by the supplied flutter analyze output:
+- DropdownButtonFormField.value -> initialValue in expenses, finance report, instructor fees, locations, and schedule pages.
+- Color.withOpacity(.55) -> Color.withValues(alpha: .55) in schedule page.
+
+No Firestore, Firebase, authentication, permissions, booking, or payment business logic was intentionally changed.
+
+The supplied analyzer log also reports a separate local file named:
+lib/features/schedule/presentation/schedule_page - Copy.dart
+That file was not present in the supplied project ZIP, so it is not included or modified here. If it is an unused backup copy, remove it from lib after confirming it is not imported. If it is still needed, apply the same DropdownButtonFormField.value -> initialValue and withOpacity -> withValues(alpha: ...) edits to that file.
+
+The log contains lint infos and warnings (for example trailing commas, const constructors, unused declarations/imports); these are not compile errors.

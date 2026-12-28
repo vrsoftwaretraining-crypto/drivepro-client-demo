@@ -1,0 +1,27 @@
+{
+  "name": "drivepro-functions",
+  "scripts": {
+    "build": "tsc",
+    "deploy": "firebase deploy --only functions",
+    "lint": "npm run typecheck",
+    "typecheck": "tsc --noEmit",
+    "start": "node lib/api/render-server.js",
+    "start:render": "npm run build && node lib/api/render-server.js",
+    "migrate:db": "node scripts/migrate-database.mjs",
+    "set:claims": "node scripts/set-user-claims.mjs"
+  },
+  "engines": {
+    "node": "20"
+  },
+  "main": "lib/index.js",
+  "dependencies": {
+    "firebase-admin": "^13.0.2",
+    "firebase-functions": "^6.3.2",
+    "pg": "^8.13.1",
+    "sharp": "^0.34.5"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "@types/node": "^22.10.2"
+  }
+}

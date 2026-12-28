@@ -1,0 +1,53 @@
+DRIVEPRO WEBP + FIREBASE + RENDER + CLOUDFLARE R2 + BREVO
+
+1) Render Blueprint
+- Push this source to GitHub and connect the repository in Render.
+- Use render.yaml. The API uses the Render Free plan (may sleep when idle).
+- Keep Node version 20. Build command: npm install && npm run build.
+
+2) Render environment variables
+DATABASE_PROVIDER=firestore
+AUTH_PROVIDER=firebase
+STORAGE_PROVIDER=s3
+FIREBASE_PROJECT_ID=drivingschool-3fc49
+FIREBASE_STORAGE_BUCKET=drivingschool-3fc49.firebasestorage.app
+FIREBASE_SERVICE_ACCOUNT_BASE64=<base64 service account JSON>
+S3_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+S3_PUBLIC_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+S3_REGION=auto
+S3_BUCKET=<private R2 bucket for certificates/documents>
+S3_PUBLIC_BUCKET=<public R2 bucket for optimized images>
+S3_ACCESS_KEY_ID=<R2 access key>
+S3_SECRET_ACCESS_KEY=<R2 secret key>
+S3_PUBLIC_BASE_URL=https://<R2 custom media domain>
+MEDIA_BASE_URL=https://<stable Render API domain>
+EMAIL_PROVIDER=brevo
+EMAIL_API_KEY=<Brevo API key>
+EMAIL_FROM_EMAIL=<verified Brevo sender>
+EMAIL_FROM_NAME=DrivePro Driving School
+CORS_ORIGINS=https://drivingschool-3fc49.web.app,https://drivingschool-3fc49.firebaseapp.com
+
+3) R2
+- Create one private bucket for documents and one public bucket for optimized images.
+- Attach a Cloudflare custom domain only to the public image bucket.
+- Keep the same stable API domain in MEDIA_BASE_URL. Do not put secrets in Flutter.
+
+4) Build Flutter Web
+flutter pub get
+flutter build web --release --dart-define=API_BASE_URL=https://<stable-Render-API-domain> --dart-define=REQUIRE_API=true
+firebase deploy --only hosting
+
+5) Build Android
+flutter build apk --release --dart-define=API_BASE_URL=https://<stable-Render-API-domain> --dart-define=REQUIRE_API=true
+
+6) URL changes later
+- Change the R2 custom media hostname: update S3_PUBLIC_BASE_URL in Render. Existing stored image URLs continue through /v1/media; no Flutter rebuild or Firestore rewrite is needed.
+- Keep MEDIA_BASE_URL and API_BASE_URL on a stable custom API domain. If the API domain itself changes, retain the old domain as an alias or rebuild Flutter with the new API_BASE_URL.
+- Add any changed website origin to CORS_ORIGINS and redeploy the backend.
+
+7) Important
+- New profile/vehicle/story/school images are resized and encoded to WebP on Render (max 5 MB input; 800 px profile/logo, 1600 px other photos; quality 80).
+- PDFs and official documents are not converted; they retain their original format in the private bucket.
+- Existing uploaded images are not automatically migrated. Only new uploads use the WebP flow.
+- The current R2 policy treats student and instructor profile photos as public image objects. Anyone with their image URL may view them; use a separate authenticated-media design if those photos must be private.
+- Render Free services may sleep and have cold starts. Verify current free-plan quotas and R2/Brevo allowances before production use.

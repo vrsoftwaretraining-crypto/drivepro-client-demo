@@ -1,0 +1,6 @@
+Delete these obsolete demo/emulator-only source files from the existing project after extracting this patch:
+
+lib/core/demo/demo_backend.dart
+lib/core/services/emulator.dart
+
+The patch removes all imports and runtime paths to these files. They are not included in the patch ZIP because they are deletions, not replacement files.

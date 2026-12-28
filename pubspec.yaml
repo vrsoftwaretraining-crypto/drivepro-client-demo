@@ -1,0 +1,39 @@
+# Developed by @Ramana Code Softwares
+name: drivepro
+description: DrivePro Driving School Management System
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  firebase_core: ^3.15.2
+  firebase_auth: ^5.7.0
+  cloud_functions: ^5.6.2 # admin password reset / delete login (needs the functions/ folder deployed)
+  cloud_firestore: ^5.6.12
+  firebase_storage: ^12.4.10
+  file_picker: ^10.3.1
+  flutter_riverpod: ^2.6.1
+  go_router: ^16.2.1
+  google_fonts: ^6.3.0
+  intl: ^0.20.2
+  excel: ^4.0.6
+  file_saver: ^0.2.14
+  pdf: ^3.11.3
+  printing: ^5.14.2
+  url_launcher: ^6.3.1
+  crypto: ^3.0.6
+  http: ^1.5.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo.jpg

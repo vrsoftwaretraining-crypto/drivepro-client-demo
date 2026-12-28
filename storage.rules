@@ -1,0 +1,36 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function activeMainAdmin() {
+      return signedIn()
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.active == true
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /school_assets/{fileName} {
+      allow read: if true;
+      allow create, update: if activeMainAdmin()
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|gif)');
+      allow delete: if activeMainAdmin();
+    }
+
+    match /profile_photos/{role}/{uid}/{fileName} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && (activeMainAdmin() || request.auth.uid == uid)
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if signedIn() && (activeMainAdmin() || request.auth.uid == uid);
+    }
+
+    match /success_stories/{fileName} {
+      allow read: if true;
+      allow create, update: if activeMainAdmin()
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if activeMainAdmin();
+    }
+  }
+}

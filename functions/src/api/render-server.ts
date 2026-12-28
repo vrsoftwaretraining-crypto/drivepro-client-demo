@@ -1,0 +1,106 @@
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { apiHandler } from './handler';
+
+// Render runs the same Firebase Admin-backed API as the Nari Shakthi backend.
+// Credentials stay in Render environment variables; never put service-account JSON in Flutter.
+function readServiceAccount() {
+  const jsonValue = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  const base64Value = (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64 || '').trim();
+  const raw = jsonValue || (base64Value ? Buffer.from(base64Value, 'base64').toString('utf8') : '');
+  if (!raw) return undefined;
+  let account: Record<string, unknown>;
+  try {
+    account = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON/BASE64 is not valid service-account JSON.');
+  }
+  if (typeof account.private_key === 'string') {
+    account.private_key = account.private_key.replace(/\\n/g, '\n');
+  }
+  return account;
+}
+
+if (!getApps().length) {
+  const serviceAccount = readServiceAccount();
+  initializeApp({
+    credential: serviceAccount ? cert(serviceAccount as any) : applicationDefault(),
+    projectId: process.env.FIREBASE_PROJECT_ID || (serviceAccount?.project_id as string | undefined),
+    storageBucket: process.env.FIREBASE_STORAGE_BUCKET || undefined,
+  });
+}
+
+const MAX_BODY_BYTES = Number(process.env.API_MAX_BODY_BYTES || 10 * 1024 * 1024);
+
+function sendJson(res: ServerResponse, status: number, value: unknown) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify(value));
+}
+
+function adapt(req: IncomingMessage, res: ServerResponse) {
+  // Render health check: no database read, matching the Nari Shakthi /ping convention.
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  if (req.method === 'GET' && url.pathname === '/ping') {
+    sendJson(res, 200, { status: 'ok', service: 'drivepro-api', time: new Date().toISOString(), uptime_seconds: Math.round(process.uptime()) });
+    return;
+  }
+
+  const chunks: Buffer[] = [];
+  let size = 0;
+  req.on('data', (chunk: Buffer | string) => {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) {
+      sendJson(res, 413, { error: 'Request body is too large.' });
+      req.destroy();
+      return;
+    }
+    chunks.push(buffer);
+  });
+  req.on('end', () => {
+    if (res.writableEnded) return;
+    const rawBuffer = Buffer.concat(chunks);
+    const raw = rawBuffer.toString('utf8');
+    const contentType = String(req.headers['content-type'] || '').toLowerCase();
+    const query = Object.fromEntries(url.searchParams.entries());
+    let body: unknown = {};
+    try {
+      if (contentType.includes('application/json')) body = raw ? JSON.parse(raw) : {};
+      else if (contentType.startsWith('application/octet-stream')) body = rawBuffer;
+    } catch {
+      sendJson(res, 400, { error: 'Invalid JSON body' });
+      return;
+    }
+    const request = {
+      method: req.method,
+      path: url.pathname,
+      headers: req.headers,
+      query,
+      body,
+    } as unknown as Parameters<typeof apiHandler>[0];
+    const response = {
+      setHeader: (name: string, value: string) => res.setHeader(name, value),
+      status: (code: number) => { res.statusCode = code; return response; },
+      json: (value: unknown) => sendJson(res, res.statusCode || 200, value),
+      end: (value?: string) => res.end(value),
+    } as unknown as Parameters<typeof apiHandler>[1];
+    void apiHandler(request, response).catch((error: unknown) => {
+      console.error('Unhandled API request error:', error);
+      if (!res.writableEnded) sendJson(res, 500, { error: 'Internal server error.' });
+    });
+  });
+  req.on('error', (error) => {
+    console.error('Request stream error:', error.message);
+    if (!res.writableEnded) sendJson(res, 400, { error: 'Request stream failed.' });
+  });
+}
+
+const port = Number(process.env.PORT || 10000);
+createServer(adapt).listen(port, '0.0.0.0', () => {
+  console.log(`DrivePro API listening on ${port}`);
+  console.log(`Firebase project: ${process.env.FIREBASE_PROJECT_ID || '(from service account)'}`);
+  console.log(`Database provider: ${process.env.DATABASE_PROVIDER || 'firestore'}`);
+  console.log(`Storage provider: ${process.env.STORAGE_PROVIDER || 'cloudinary'}`);
+});
