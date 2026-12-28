@@ -1,7 +1,6 @@
 // Developed by @Ramana Code Softwares
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -121,7 +120,7 @@ class _SchoolSettingsPageState extends ConsumerState<SchoolSettingsPage> {
                         _card('Logo & banner images', Icons.image_rounded, const Color(0xFFF0568A), [
                           const Padding(
                             padding: EdgeInsets.only(bottom: 10),
-                            child: Text('Choose an image from Gallery or Files, or paste an existing image URL. Uploaded images are stored in Firebase Storage.', style: TextStyle(color: Colors.black54)),
+                            child: Text('Choose an image from Gallery or Files, or paste an existing image URL. Uploaded images are stored using the configured image storage service.', style: TextStyle(color: Colors.black54)),
                           ),
                           _pair(wide, _imageField('logoUrl', 'Logo image link', 110, circle: true), _imageField('bannerUrl', 'Banner / cover image link', 110)),
                         ]),
@@ -260,6 +259,15 @@ class _SchoolSettingsPageState extends ConsumerState<SchoolSettingsPage> {
       );
 
   Future<void> _pickAndUploadImage(String key) async {
+    if (!ProviderConfig.hasApi) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Image upload requires the configured DrivePro API. Please check the API configuration.'),
+        ),
+      );
+      return;
+    }
+
     try {
       final selection = await FilePicker.platform.pickFiles(
         type: FileType.image,
@@ -267,7 +275,9 @@ class _SchoolSettingsPageState extends ConsumerState<SchoolSettingsPage> {
         withData: true,
       );
       if (selection == null || selection.files.isEmpty || !mounted) return;
+
       setState(() => _uploadingImages.add(key));
+
       final file = selection.files.single;
       final bytes = file.bytes;
       if (bytes == null || bytes.isEmpty) {
@@ -276,35 +286,40 @@ class _SchoolSettingsPageState extends ConsumerState<SchoolSettingsPage> {
       if (bytes.length > 5 * 1024 * 1024) {
         throw Exception('Please select an image smaller than 5 MB.');
       }
+
       final extension = (file.extension ?? 'jpg').toLowerCase();
       if (!['jpg', 'jpeg', 'png', 'webp'].contains(extension)) {
         throw Exception('Choose a JPG, PNG or WebP image.');
       }
-      final contentType = switch (extension) {
-        'png' => 'image/png',
-        'webp' => 'image/webp',
-        'gif' => 'image/gif',
-        _ => 'image/jpeg',
-      };
-      String url;
-      if (ProviderConfig.hasApi) {
-        final purpose = key == 'logoUrl' ? 'school-logo' : 'school-banner';
-        final uploaded = await DriveProApi.instance.uploadImage(bytes, purpose: purpose);
-        url = (uploaded['imageUrl'] ?? '').toString();
-      } else {
-        final storageRef = FirebaseStorage.instance.ref().child('school_assets/${key}_${DateTime.now().millisecondsSinceEpoch}.$extension');
-        await storageRef.putData(bytes, SettableMetadata(contentType: contentType));
-        url = await storageRef.getDownloadURL();
+
+      final purpose = key == 'logoUrl' ? 'school-logo' : 'school-banner';
+      final uploaded = await DriveProApi.instance.uploadImage(
+        bytes,
+        purpose: purpose,
+      );
+
+      final url = (uploaded['imageUrl'] ?? '').toString().trim();
+      final parsedUrl = Uri.tryParse(url);
+      if (parsedUrl == null ||
+          parsedUrl.scheme != 'https' ||
+          parsedUrl.host.isEmpty) {
+        throw StateError('The image service did not return a valid HTTPS image URL.');
       }
-      if (url.isEmpty) throw StateError('Storage provider did not return an image URL.');
+
       if (!mounted) return;
       setState(() => _ctl(key).text = url);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${key == 'logoUrl' ? 'Logo' : 'Banner'} uploaded. Press Save and publish to apply it.')),
+        SnackBar(
+          content: Text(
+            '${key == 'logoUrl' ? 'Logo' : 'Banner'} uploaded. Press Save and publish to apply it.',
+          ),
+        ),
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Image upload failed: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Image upload failed: $error')),
+        );
       }
     } finally {
       if (mounted) setState(() => _uploadingImages.remove(key));
