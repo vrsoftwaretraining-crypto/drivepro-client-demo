@@ -184,7 +184,7 @@ class InstructorsPage extends ConsumerWidget {
                         subtitle: Padding(
                           padding: const EdgeInsets.only(top: 4),
                           child: Text(
-                            '${item.phone}  •  ${item.email}\nLicence: $licence',
+                            '${item.phone}  ΓÇó  ${item.email}\nLicence: $licence',
                           ),
                         ),
                         isThreeLine: true,
@@ -315,6 +315,8 @@ class _InstructorFormDialogState extends State<_InstructorFormDialog> {
   late final TextEditingController _email;
   late final TextEditingController _license;
   late final TextEditingController _photoUrl;
+  Uint8List? _localPhotoBytes;
+  bool _photoUploading = false;
   late final TextEditingController _bio;
   late final TextEditingController _experience;
   late final TextEditingController _trained;
@@ -407,25 +409,55 @@ class _InstructorFormDialogState extends State<_InstructorFormDialog> {
   }
 
   Future<void> _uploadPhoto() async {
+    if (_photoUploading) return;
+
     try {
-      final url = await ProfilePhotoService.pickAndUpload(
+      final bytes = await ProfilePhotoService.pickImageBytes();
+      if (bytes == null || !mounted) return;
+
+      setState(() {
+        _localPhotoBytes = bytes;
+        _photoUploading = true;
+      });
+
+      final url = await ProfilePhotoService.uploadBytes(
+        bytes,
         folder: 'instructors',
         userId: widget.current?.id ??
             'pending-${DateTime.now().microsecondsSinceEpoch}',
       );
-      if (url != null && mounted) {
-        setState(() => _photoUrl.text = url);
-      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _photoUrl.text = url;
+        _photoUploading = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Photo uploaded successfully.')),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Photo upload failed: $e')),
-        );
-      }
+      if (!mounted) return;
+
+      setState(() => _photoUploading = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Photo upload failed: $e')),
+      );
     }
   }
 
   void _save() {
+    if (_photoUploading) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please wait for photo upload to finish.'),
+        ),
+      );
+      return;
+    }
+
     if (!_formKey.currentState!.validate()) return;
 
     Navigator.pop(
@@ -449,6 +481,81 @@ class _InstructorFormDialogState extends State<_InstructorFormDialog> {
             .toList(),
         workingHours: _hours.text.trim(),
         active: widget.current?.active ?? true,
+      ),
+    );
+  }
+
+  Widget _photoPicker() {
+    return SizedBox(
+      width: 116,
+      child: Column(
+        children: [
+          Container(
+            width: 116,
+            height: 104,
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.grey.shade400),
+              borderRadius: BorderRadius.circular(10),
+              color: Colors.grey.shade100,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: _localPhotoBytes != null
+                ? Image.memory(
+                    _localPhotoBytes!,
+                    fit: BoxFit.cover,
+                    width: 116,
+                    height: 104,
+                  )
+                : _photoUrl.text.trim().isNotEmpty
+                    ? Image.network(
+                        _photoUrl.text.trim(),
+                        fit: BoxFit.cover,
+                        width: 116,
+                        height: 104,
+                        errorBuilder: (_, __, ___) => const Icon(
+                          Icons.broken_image_outlined,
+                          size: 34,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.person_outline,
+                        size: 42,
+                        color: Colors.grey,
+                      ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: 116,
+            child: OutlinedButton(
+              onPressed: _photoUploading ? null : _uploadPhoto,
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 9,
+                ),
+              ),
+              child: _photoUploading
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.add_a_photo_outlined, size: 16),
+                        SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Add Photo',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -529,12 +636,25 @@ class _InstructorFormDialogState extends State<_InstructorFormDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _input(_name, 'Full name', required: true),
-                    _input(
-                      _phone,
-                      'Phone number',
-                      required: true,
-                      keyboardType: TextInputType.phone,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            children: [
+                              _input(_name, 'Full name', required: true),
+                              _input(
+                                _phone,
+                                'Phone number',
+                                required: true,
+                                keyboardType: TextInputType.phone,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        _photoPicker(),
+                      ],
                     ),
                     _input(
                       _email,
@@ -545,17 +665,6 @@ class _InstructorFormDialogState extends State<_InstructorFormDialog> {
                       keyboardType: TextInputType.emailAddress,
                     ),
                     _input(_license, 'Driving licence number'),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: OutlinedButton.icon(
-                          onPressed: _uploadPhoto,
-                          icon: const Icon(Icons.add_a_photo_outlined),
-                          label: const Text('Add Photo'),
-                        ),
-                      ),
-                    ),
                     _input(
                       _bio,
                       'Public profile / experience',

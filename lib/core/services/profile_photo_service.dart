@@ -1,13 +1,15 @@
 
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
+
 import '../config/provider_config.dart';
 import '../network/drivepro_api.dart';
 
 class ProfilePhotoService {
-  static Future<String?> pickAndUpload({
-    required String folder,
-    required String userId,
-  }) async {
+  /// Selects and validates an image.
+  /// Returns bytes immediately so the form can show a local preview.
+  static Future<Uint8List?> pickImageBytes() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.image,
       withData: true,
@@ -26,10 +28,27 @@ class ProfilePhotoService {
       throw StateError('Image must be 5 MB or smaller.');
     }
 
-    final ext = (file.extension ?? 'jpg').toLowerCase();
+    final ext = (file.extension ?? '').toLowerCase();
 
     if (!['jpg', 'jpeg', 'png', 'webp'].contains(ext)) {
       throw StateError('Choose a JPG, PNG or WEBP image.');
+    }
+
+    return bytes;
+  }
+
+  /// Uploads already-selected image bytes.
+  static Future<String> uploadBytes(
+    List<int> bytes, {
+    required String folder,
+    required String userId,
+  }) async {
+    if (bytes.isEmpty) {
+      throw StateError('No image selected.');
+    }
+
+    if (bytes.length > 5 * 1024 * 1024) {
+      throw StateError('Image must be 5 MB or smaller.');
     }
 
     if (!ProviderConfig.hasApi) {
@@ -65,6 +84,21 @@ class ProfilePhotoService {
     }
 
     return url;
+  }
+
+  /// Kept for existing screens that use the original one-step method.
+  static Future<String?> pickAndUpload({
+    required String folder,
+    required String userId,
+  }) async {
+    final bytes = await pickImageBytes();
+    if (bytes == null) return null;
+
+    return uploadBytes(
+      bytes,
+      folder: folder,
+      userId: userId,
+    );
   }
 }
 
