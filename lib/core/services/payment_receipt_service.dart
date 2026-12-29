@@ -2,6 +2,7 @@
 
 import 'package:file_saver/file_saver.dart';
 import 'package:intl/intl.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -22,7 +23,12 @@ class PaymentReceiptService {
     final school = schoolName.trim().isEmpty ? 'Driving School' : schoolName.trim();
     final transaction = transactionNumber.trim().isEmpty ? 'Not provided' : transactionNumber.trim();
     final doc = pw.Document();
-    final dateText = DateFormat('dd MMM yyyy, HH:mm', 'en_GB').format(paymentDate);
+   await initializeDateFormatting('en_GB');
+
+final dateText = DateFormat(
+  'dd MMM yyyy, HH:mm',
+  'en_GB',
+  ).format(paymentDate);
 
     doc.addPage(pw.Page(
       pageFormat: PdfPageFormat.a4,

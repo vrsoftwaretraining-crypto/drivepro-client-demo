@@ -251,20 +251,38 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
               ),
             ),
       appBar: AppBar(
+        backgroundColor: const Color(0xFFE7F1FF),
         foregroundColor: const Color(0xFF183153),
+        elevation: 3,
+        shadowColor: const Color(0x33183153),
         titleTextStyle: const TextStyle(
-            color: Color(0xFF183153), fontSize: 20, fontWeight: FontWeight.w800),
+          color: Color(0xFF183153),
+          fontSize: 21,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.3,
+        ),
+        iconTheme: const IconThemeData(
+          color: Color(0xFF183153),
+          size: 25,
+        ),
+        actionsIconTheme: const IconThemeData(
+          color: Color(0xFF183153),
+          size: 25,
+        ),
         flexibleSpace: const DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [
-              Color(0xFFE7F1FF),
-              Color(0xFFD5E8F5),
-              Color(0xFFDDF3EC)
-            ]),
+            gradient: LinearGradient(
+              colors: [
+                Color(0xFFE7F1FF),
+                Color(0xFFD5E8F5),
+                Color(0xFFDDF3EC),
+              ],
+            ),
           ),
         ),
-        title:
-            _BrandTitle(profile: ref.watch(schoolProfileProvider).valueOrNull),
+        title: _BrandTitle(
+          profile: ref.watch(schoolProfileProvider).valueOrNull,
+        ),
         actions: [
           _LocationSwitcher(user: widget.user),
           if (!compactActions)
@@ -277,8 +295,11 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                     widget.user.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: const Color(0xFF183153), fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      color: Color(0xFF183153),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ),
@@ -401,14 +422,33 @@ class _LocationSwitcher extends ConsumerWidget {
         child: compact
             ? Tooltip(
                 message: names[user.locationId] ?? 'My location',
-                child:
-                    const Icon(Icons.location_on_outlined, color: Colors.white))
+                child: const Icon(
+                  Icons.location_on_outlined,
+                  color: Color(0xFF183153),
+                  size: 24,
+                ),
+              )
             : Chip(
-                avatar: const Icon(Icons.location_on_outlined, size: 18),
+                backgroundColor: const Color(0xFFEAF1FC),
+                side: const BorderSide(color: Color(0xFF9CB4D5)),
+                avatar: const Icon(
+                  Icons.location_on_outlined,
+                  size: 19,
+                  color: Color(0xFF183153),
+                ),
                 label: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 150),
-                    child: Text(names[user.locationId] ?? 'My location',
-                        overflow: TextOverflow.ellipsis))),
+                  constraints: const BoxConstraints(maxWidth: 150),
+                  child: Text(
+                    names[user.locationId] ?? 'My location',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF183153),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
       );
     }
     final locations = ref.watch(locationsProvider).valueOrNull ?? const [];
@@ -429,14 +469,21 @@ class _LocationSwitcher extends ConsumerWidget {
           if (!compact) ...[
             const SizedBox(width: 4),
             ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 135),
-                child: Text(
-                    active == null
-                        ? 'All Locations'
-                        : (names[active] ?? 'Location'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis)),
-            const Icon(Icons.arrow_drop_down),
+              constraints: const BoxConstraints(maxWidth: 135),
+              child: Text(
+                active == null
+                    ? 'All Locations'
+                    : (names[active] ?? 'Location'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFF183153),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const Icon(Icons.arrow_drop_down, size: 23),
           ],
         ]),
       ),
@@ -472,7 +519,17 @@ class _BrandTitle extends StatelessWidget {
       ),
       const SizedBox(width: 10),
       Flexible(
-          child: const Text('Motor Driving', overflow: TextOverflow.ellipsis, style: TextStyle(color: Color(0xFF183153), fontWeight: FontWeight.w800))),
+        child: const Text(
+          'Motor Driving',
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: Color(0xFF183153),
+            fontSize: 21,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.4,
+          ),
+        ),
+      ),
     ]);
   }
 }
