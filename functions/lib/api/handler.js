@@ -395,18 +395,32 @@ async function apiHandler(req, res) {
         return;
     }
     try {
-        const principal = await authenticate(req);
-        // One-time initialization for the single-school Admin account.
-        // This route runs before school-scoped routes because the Admin token
-        // may not contain schoolId yet.
+        // Bootstrap route: verify the Firebase ID token cryptographically, then
+        // authorize using the existing Firestore admin profile. This deliberately
+        // runs before authenticate(), because the token may not have role/schoolId
+        // custom claims yet. It never trusts role or schoolId from the request body.
         if (req.method === 'POST' && req.path === '/v1/admin/initialize-school-id') {
-            if (config_1.providerConfig.auth() !== 'firebase' || principal.role !== 'admin') {
-                res.status(403).json({ error: 'Firebase school admin account required' });
+            if (config_1.providerConfig.auth() !== 'firebase') {
+                res.status(403).json({ error: 'Firebase authentication is required' });
                 return;
             }
-            const schoolId = 'mentor-driving-london';
+            const raw = String(req.headers.authorization || '');
+            if (!raw.startsWith('Bearer ')) {
+                res.status(401).json({ error: 'Bearer token required' });
+                return;
+            }
+            let decodedUid = '';
+            try {
+                const decoded = await (0, auth_1.getAuth)().verifyIdToken(raw.slice(7), true);
+                decodedUid = decoded.uid;
+            }
+            catch {
+                res.status(401).json({ error: 'Invalid or expired Firebase ID token. Refresh the session and try again.' });
+                return;
+            }
+            const schoolId = String(process.env.PUBLIC_SCHOOL_ID || 'mentor-driving-london');
             const store = await database();
-            const adminProfile = await store.get('users', principal.uid);
+            const adminProfile = await store.get('users', decodedUid);
             if (!adminProfile || adminProfile.active === false ||
                 !['admin', 'location_admin'].includes(String(adminProfile.role || ''))) {
                 res.status(403).json({ error: 'Active admin profile required' });
@@ -422,18 +436,18 @@ async function apiHandler(req, res) {
                 res.status(409).json({ error: 'Admin profile already belongs to a different school' });
                 return;
             }
-            const authUser = await (0, auth_1.getAuth)().getUser(principal.uid);
+            const authUser = await (0, auth_1.getAuth)().getUser(decodedUid);
             const existingClaims = authUser.customClaims || {};
             if (existingClaims.role && !['admin', 'location_admin'].includes(String(existingClaims.role))) {
                 res.status(403).json({ error: 'Firebase account role is not admin' });
                 return;
             }
-            await (0, auth_1.getAuth)().setCustomUserClaims(principal.uid, {
+            await (0, auth_1.getAuth)().setCustomUserClaims(decodedUid, {
                 ...existingClaims,
                 role: 'admin',
                 schoolId,
             });
-            await store.update('users', principal.uid, {
+            await store.update('users', decodedUid, {
                 schoolId,
                 updatedAt: new Date().toISOString(),
             });
@@ -444,6 +458,7 @@ async function apiHandler(req, res) {
             });
             return;
         }
+        const principal = await authenticate(req);
         if (req.method === 'POST' && req.path === '/v1/storage/upload-image') {
             const purpose = String(req.headers['x-image-purpose'] || '');
             const allowedPurposes = ['student-profile', 'instructor-profile', 'vehicle-image', 'success-story', 'school-logo', 'school-banner'];
