@@ -61,7 +61,8 @@ class _CredentialsDialogState extends State<_CredentialsDialog> {
 
   Future<void> _whatsApp() async {
     var digits = widget.phone.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.length == 10) digits = '91$digits';
+    if (digits.startsWith('0') && digits.length == 11) digits = '44${digits.substring(1)}';
+    if (digits.startsWith('0044')) digits = digits.substring(2);
     final text = Uri.encodeComponent(_message);
     final uri = Uri.parse(
       digits.isEmpty ? 'https://wa.me/?text=$text' : 'https://wa.me/$digits?text=$text',

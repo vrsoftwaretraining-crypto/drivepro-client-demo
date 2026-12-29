@@ -317,6 +317,7 @@ class VehiclesPage extends ConsumerWidget {
                   onTap: () => showDetailsDialog(
                     context,
                     title: 'Vehicle details',
+                    photoUrl: vehicle.photoUrl,
                     details: [
                       MapEntry(
                           'Registration number', vehicle.registrationNumber),

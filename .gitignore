@@ -1,32 +1,26 @@
-.firebase/
-.local-appdata/
+# Flutter / Dart
 .dart_tool/
+.packages
+.pub-cache/
+build/
 .flutter-plugins
 .flutter-plugins-dependencies
-build/
-**/build/
-.env
-.env.*
-!.env.example
-*.jks
-*.keystore
-*.bak
 
-node_modules/
-**/node_modules/
+# Android local build state
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/app/build/
 
-# Generated and local files
-.firebase/
-.local-appdata/
-.dart_tool/
-build/
-**/build/
-node_modules/
-**/node_modules/
+# Node / Render
+functions/node_modules/
+functions/.env
+functions/.env.*.local
+npm-debug.log*
+
+# IDE / OS
 .idea/
+.vscode/
 *.iml
-*.bak
-*-debug.log
-firestore-debug.log
-
-lib/features/schedule/presentation/schedule_page - Copy.dart
+.DS_Store
+Thumbs.db

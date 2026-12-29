@@ -8,11 +8,13 @@ import '../../../core/models/app_user.dart';
 import '../../../core/network/drivepro_api.dart';
 import '../../../core/services/backend.dart';
 import '../../../core/services/profile_photo_service.dart';
+import '../../../core/utils/contact_validators.dart';
 
 class AccountProfilePage extends StatefulWidget {
-  const AccountProfilePage({required this.user, super.key});
+  const AccountProfilePage({required this.user, this.onNavigate, super.key});
 
   final AppUser user;
+  final ValueChanged<int>? onNavigate;
 
   @override
   State<AccountProfilePage> createState() => _AccountProfilePageState();
@@ -185,14 +187,55 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final menuItems = widget.user.role == 'student'
+        ? const <(int, String, IconData)>[
+            (0, 'Overview', Icons.dashboard_rounded),
+            (2, 'Schedule slots', Icons.calendar_month_rounded),
+            (3, 'Lessons & progress', Icons.route_rounded),
+            (4, 'Fee payments', Icons.account_balance_wallet_rounded),
+            (5, 'Attendance records', Icons.fact_check_rounded),
+            (6, 'Notifications', Icons.notifications_active_rounded),
+          ]
+        : const <(int, String, IconData)>[
+            (0, 'Overview', Icons.dashboard_rounded),
+            (2, 'Mark attendance', Icons.fact_check_rounded),
+            (3, 'Schedule slots', Icons.calendar_month_rounded),
+            (4, 'Lessons & schedule', Icons.event_note_rounded),
+            (5, 'Fee payments', Icons.payments_rounded),
+            (6, 'Attendance records', Icons.history_rounded),
+            (7, 'Assigned students', Icons.groups_rounded),
+          ];
     return Scaffold(
+      drawer: Drawer(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            children: [
+              ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+                title: Text(widget.user.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(widget.user.role == 'student' ? 'Student menu' : 'Instructor menu'),
+              ),
+              const Divider(),
+              for (final item in menuItems)
+                ListTile(
+                  leading: Icon(item.$3),
+                  title: Text(item.$2),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).pop();
+                    widget.onNavigate?.call(item.$1);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
       appBar: AppBar(
         title: const Text('My profile'),
-        leading: IconButton(
-          tooltip: 'Back',
-          onPressed: _goBack,
-          icon: const Icon(Icons.arrow_back_rounded),
-        ),
+        actions: [
+          IconButton(tooltip: 'Back to dashboard', onPressed: _goBack, icon: const Icon(Icons.arrow_back_rounded)),
+        ],
       ),
       body: Shortcuts(
         shortcuts: const <ShortcutActivator, Intent>{
@@ -361,14 +404,8 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
                                               labelText: 'Phone number',
                                               prefixIcon:
                                                   Icon(Icons.phone_outlined)),
-                                          validator: (value) {
-                                            final text = (value ?? '').trim();
-                                            return text.isNotEmpty &&
-                                                    !RegExp(r'^[+0-9() .-]{7,25}$')
-                                                        .hasMatch(text)
-                                                ? 'Enter a valid phone number.'
-                                                : null;
-                                          }),
+                                          validator: (value) =>
+                                              ContactValidators.validateUkMobile(value, required: false)),
                                       const SizedBox(height: 18),
                                       Align(
                                           alignment: Alignment.centerRight,

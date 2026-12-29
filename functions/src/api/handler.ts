@@ -18,6 +18,15 @@ const collections = new Set([
 ]);
 let dbPromise: Promise<DatabaseProvider> | undefined;
 const recoveryAttempts = new Map<string, { count: number; expiresAt: number }>();
+
+/** Normalize UK mobile input to Firebase-compatible E.164 (+44...). */
+function normalizeUkMobile(value: unknown): string | null {
+  const compact = String(value || '').trim().replace(/[\s()\-]/g, '');
+  if (/^07[1-9]\d{8}$/.test(compact)) return `+44${compact.slice(1)}`;
+  if (/^\+447[1-9]\d{8}$/.test(compact)) return compact;
+  if (/^00447[1-9]\d{8}$/.test(compact)) return `+${compact.slice(2)}`;
+  return null;
+}
 async function database(): Promise<DatabaseProvider> {
   dbPromise ??= (async () => {
     if (providerConfig.database() === 'postgresql') {
@@ -180,6 +189,9 @@ export async function apiHandler(req: Request, res: Response): Promise<void> {
       const payload = safePayload(req.body);
       const required = ['name','email','phone','course'];
       if (required.some(k => !String(payload[k] || '').trim())) { res.status(400).json({ error: 'Name, email, phone and course are required' }); return; }
+      const ukPhone = normalizeUkMobile(payload.phone);
+      if (!ukPhone) { res.status(400).json({ error: 'Enter a valid UK mobile number, for example 07123 456789.' }); return; }
+      payload.phone = ukPhone;
       const store = await database();
       const publicSchool = await store.get('public_info', 'school');
       const publicSchoolId = process.env.PUBLIC_SCHOOL_ID || String(publicSchool?.schoolId || '');
@@ -260,10 +272,10 @@ export async function apiHandler(req: Request, res: Response): Promise<void> {
     try {
       const payload = safePayload(req.body);
       const name = String(payload.name || '').trim();
-      const phone = String(payload.phone || '').trim();
+      const phone = normalizeUkMobile(payload.phone);
       const message = String(payload.message || '').trim();
-      if (name.length < 2 || name.length > 120 || !/^[+0-9() .-]{7,25}$/.test(phone) || message.length > 2000) {
-        res.status(400).json({ error: 'Please provide a valid name, phone number and enquiry message' }); return;
+      if (name.length < 2 || name.length > 120 || !phone || message.length > 2000) {
+        res.status(400).json({ error: 'Please provide a valid name, UK mobile number and enquiry message' }); return;
       }
       const store = await database();
       const publicSchool = await store.get('public_info', 'school');
@@ -587,36 +599,39 @@ export async function apiHandler(req: Request, res: Response): Promise<void> {
       const role = String(payload.role || '');
       const name = String(payload.name || '').trim();
       const email = String(payload.email || '').trim().toLowerCase();
-      const phone = String(payload.phone || '').trim();
+      const rawPhone = String(payload.phone || '').trim();
+      const phone = rawPhone ? normalizeUkMobile(rawPhone) : '';
+      const normalizedPhone = phone || '';
       const password = String(payload.password || '');
       const locationId = principal.locationId || String(payload.locationId || '');
       if (!['student','instructor','admin','location_admin'].includes(role) || !name || !email.includes('@') || password.length < 8) { res.status(400).json({ error: 'Role, name, valid email and temporary password (8+ chars) are required' }); return; }
+      if (rawPhone && !normalizedPhone) { res.status(400).json({ error: 'Enter a valid UK mobile number, for example 07123 456789.' }); return; }
       if (role === 'admin' && principal.locationId) { res.status(403).json({ error: 'Location administrators cannot create main administrators' }); return; }
       let created;
-      try { created = await getAuth().createUser({ email, password, displayName: name, ...(phone ? { phoneNumber: phone } : {}) }); }
+      try { created = await getAuth().createUser({ email, password, displayName: name, ...(normalizedPhone ? { phoneNumber: normalizedPhone } : {}) }); }
       catch (error) { res.status(409).json({ error: String(error).includes('already') ? 'An account already exists for this email' : 'Could not create authentication account' }); return; }
       const uid = created.uid;
       const effectiveRole = role === 'location_admin' ? 'admin' : role;
       await getAuth().setCustomUserClaims(uid, { role: effectiveRole, schoolId: principal.schoolId, ...(role === 'location_admin' || locationId ? { locationId } : {}) });
       const extra = payload.extra && typeof payload.extra === 'object' ? payload.extra as JsonMap : {};
       const booking = payload.bookingRequest && typeof payload.bookingRequest === 'object' ? payload.bookingRequest as JsonMap : {};
-      await store.create('users', { schoolId: principal.schoolId, uid, name, email, username: email, phone, role, locationId,
+      await store.create('users', { schoolId: principal.schoolId, uid, name, email, username: email, phone: normalizedPhone, role, locationId,
         active: role !== 'student' || payload.activate === true, paymentStatus: role === 'student' ? (payload.activate === true ? 'paid' : 'pending') : 'not_required',
         mustChangePassword: true, securityQuestionsSet: false, createdAt: new Date().toISOString() }, uid);
       await store.create('login_index', { schoolId: principal.schoolId, email, uid, username: email.split('@')[0] }, email);
       if (role === 'student') {
         const requestId = String(payload.bookingRequestId || '');
-        const profile = { schoolId: principal.schoolId, userId: uid, studentUserId: uid, name, email, phone,
+        const profile = { schoolId: principal.schoolId, userId: uid, studentUserId: uid, name, email, phone: normalizedPhone,
           course: String(extra.course || booking.course || ''), totalFee: Number(extra.totalFee || 0), paidFee: 0,
           active: payload.activate === true, locationId, createdAt: new Date().toISOString() };
         await store.create('students', profile, uid);
-        await deliverEventNotification(store, `student_registered_${uid}`, 'student_registration', [{ email, phone }], 'Welcome to DrivePro Driving School', `Hello ${name}, your student registration is complete.`);
+        await deliverEventNotification(store, `student_registered_${uid}`, 'student_registration', [{ email, phone: normalizedPhone }], 'Welcome to DrivePro Driving School', `Hello ${name}, your student registration is complete.`);
         if (requestId) await store.update('booking_requests', requestId, { studentUserId: uid, status: 'registration_created_pending_payment', updatedAt: new Date().toISOString() });
       } else if (role === 'instructor') {
-        await store.create('instructors', { schoolId: principal.schoolId, locationId, name, email, phone, ...extra, active: true, createdAt: new Date().toISOString() }, uid);
+        await store.create('instructors', { schoolId: principal.schoolId, locationId, name, email, phone: normalizedPhone, ...extra, active: true, createdAt: new Date().toISOString() }, uid);
         const { photoUrl, bio, experienceYears, studentsTrained, achievements, assignedVehicleId, workingDays, workingHours, active } = extra;
         await store.create('public_instructors', { name, photoUrl: photoUrl || '', bio: bio || '', experienceYears: experienceYears || 0, studentsTrained: studentsTrained || 0, achievements: achievements || '', assignedVehicleId: assignedVehicleId || '', workingDays: workingDays || [], workingHours: workingHours || '', active: active !== false, locationId }, uid);
-        await deliverEventNotification(store, `instructor_registered_${uid}`, 'instructor_registration', [{ email, phone }], 'Instructor registration confirmed', `Hello ${name}, your instructor registration is complete.`);
+        await deliverEventNotification(store, `instructor_registered_${uid}`, 'instructor_registration', [{ email, phone: normalizedPhone }], 'Instructor registration confirmed', `Hello ${name}, your instructor registration is complete.`);
       }
       res.status(201).json({ uid, email, role, temporaryPassword: password }); return;
     }

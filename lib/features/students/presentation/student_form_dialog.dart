@@ -150,7 +150,7 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
             return ContactValidators.validateEmail(value, required: required);
           }
           if (label.startsWith('Phone')) {
-            return ContactValidators.validateIndiaMobile(value);
+            return ContactValidators.validateUkMobile(value);
           }
           if ((label == 'Total fee' || label == 'Paid fee') &&
               value != null &&

@@ -462,7 +462,7 @@ class _BookingRequestsPageState extends State<BookingRequestsPage> {
       return;
     }
     final emailError = ContactValidators.validateEmail(result[1]);
-    final phoneError = ContactValidators.validateIndiaMobile(result[2]);
+    final phoneError = ContactValidators.validateUkMobile(result[2]);
     if (emailError != null || phoneError != null) {
       if (context.mounted) _showError(context, emailError ?? phoneError!);
       return;

@@ -8,7 +8,6 @@ import 'package:intl/intl.dart';
 import '../../../core/models/app_user.dart';
 import '../../../core/widgets/details_dialog.dart';
 import '../../../core/widgets/arrow_key_menu_scope.dart';
-import '../../../core/providers/school_profile_provider.dart';
 import '../../auth/presentation/security_questions_form.dart';
 import '../../auth/presentation/account_profile_page.dart';
 import '../../schedule/presentation/slot_board.dart';
@@ -92,7 +91,6 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
   Widget build(BuildContext context) {
     final ref = this.ref;
     final user = widget.user;
-    final profile = ref.watch(schoolProfileProvider).valueOrNull;
     final isStudent = user.role == 'student';
     final uid = user.uid;
     final title = isStudent ? 'Student dashboard' : 'Instructor dashboard';
@@ -128,20 +126,21 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
               child: SafeArea(child: _portalMenu(items, user, drawer: true)),
             ),
       appBar: AppBar(
-        foregroundColor: Colors.white,
+        foregroundColor: const Color(0xFF183153),
         titleTextStyle: const TextStyle(
-            color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+            color: Color(0xFF183153), fontSize: 20, fontWeight: FontWeight.w800),
         flexibleSpace: const DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(colors: [
-              Color(0xFF142645),
-              Color(0xFF2855A4),
-              Color(0xFF6049B8)
+              Color(0xFFE7F1FF),
+              Color(0xFFD5E8F5),
+              Color(0xFFDDF3EC)
             ]),
           ),
         ),
-        title: Text(compact ? title : '${appNameOf(profile)}  |  $title',
-            maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text(compact ? 'Motor Driving | $title' : 'Motor Driving  |  $title',
+            maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Color(0xFF183153), fontWeight: FontWeight.w800)),
         actions: [
           if (!compact)
             Padding(
@@ -153,7 +152,7 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              color: Colors.white,
+                              color: Color(0xFF183153),
                               fontWeight: FontWeight.w700)))),
             ),
           IconButton(
@@ -779,7 +778,10 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
     if (drawer) Navigator.of(context).pop();
     if (index == 1) {
       Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => AccountProfilePage(user: user),
+        builder: (_) => AccountProfilePage(
+          user: user,
+          onNavigate: (nextIndex) { if (mounted) setState(() => _selectedIndex = nextIndex); },
+        ),
       ));
       return;
     }

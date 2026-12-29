@@ -72,8 +72,8 @@ class DemoBackend {
     final school = {
       'name': 'DrivePro Driving School',
       'schoolName': 'DrivePro Driving School',
-      'phone': '+91 98765 43210',
-      'alternatePhone': '+91 91234 56780',
+      'phone': '+44 7700 900123',
+      'alternatePhone': '+44 7700 900124',
       'email': 'hello@drivepro.demo',
       'address': '12, Main Road, Madhapur, Hyderabad - 500081',
       'location': 'Hyderabad, Telangana',
@@ -84,7 +84,7 @@ class DemoBackend {
       'appName': 'DrivePro',
       'tagline': 'Learn safely. Drive confidently.',
       'registrationNo': 'TS/DS/2020/1234',
-      'whatsapp': '+91 98765 43210',
+      'whatsapp': '+44 7700 900123',
       'youtubeUrl': 'https://youtube.com',
       'timings': {
         'mon': {'open': true, 'from': '06:00', 'to': '20:00'}, 'tue': {'open': true, 'from': '06:00', 'to': '20:00'},

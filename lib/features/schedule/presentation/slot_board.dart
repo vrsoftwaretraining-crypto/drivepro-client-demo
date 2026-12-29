@@ -76,7 +76,7 @@ class _SlotBoardState extends State<SlotBoard> {
       input = await showDialog<_BookingInput>(context: context, builder: (c) => _VisitorBookDialog(slot: slot));
     }
     if (input == null || !mounted) return;
-    final phoneError = ContactValidators.validateIndiaMobile(input.phone);
+    final phoneError = ContactValidators.validateUkMobile(input.phone);
     final emailError = ContactValidators.validateEmail(input.email);
     if (phoneError != null || emailError != null) {
       _say(phoneError ?? emailError!);
@@ -428,7 +428,7 @@ class _VisitorBookDialogState extends State<_VisitorBookDialog> {
                 controller: _phone,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(labelText: 'Mobile number'),
-                validator: ContactValidators.validateIndiaMobile,
+                validator: ContactValidators.validateUkMobile,
               ),
               const SizedBox(height: 12),
               TextFormField(

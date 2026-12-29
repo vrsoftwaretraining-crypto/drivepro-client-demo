@@ -120,7 +120,7 @@ class _PublicBookingPageState extends State<PublicBookingPage> {
                   controller: phone,
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(labelText: 'Mobile number'),
-                  validator: ContactValidators.validateIndiaMobile,
+                  validator: ContactValidators.validateUkMobile,
                 ),
                 TextFormField(
                   controller: message,
@@ -222,7 +222,7 @@ class _PublicBookingPageState extends State<PublicBookingPage> {
                   controller: phone,
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(labelText: 'Mobile number'),
-                  validator: ContactValidators.validateIndiaMobile,
+                  validator: ContactValidators.validateUkMobile,
                 ),
                 TextFormField(
                   controller: email,

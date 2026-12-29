@@ -1,4 +1,4 @@
-﻿// Developed by @Ramana Code Softwares
+// Developed by @Ramana Code Softwares
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -140,6 +140,7 @@ class InstructorsPage extends ConsumerWidget {
                         onTap: () => showDetailsDialog(
                           context,
                           title: 'Instructor details',
+                          photoUrl: item.photoUrl,
                           details: [
                             MapEntry('Name', item.name),
                             MapEntry('Phone', item.phone),
@@ -344,7 +345,7 @@ class _InstructorFormDialogState extends State<_InstructorFormDialog> {
             return ContactValidators.validateEmail(value, required: required);
           }
           if (label.startsWith('Phone') || label.startsWith('Mobile')) {
-            return ContactValidators.validateIndiaMobile(value, required: required);
+            return ContactValidators.validateUkMobile(value, required: required);
           }
           return null;
         },

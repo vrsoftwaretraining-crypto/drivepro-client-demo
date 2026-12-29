@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers/scope_providers.dart';
+import '../../../core/providers/school_profile_provider.dart';
+import '../../../core/services/payment_receipt_service.dart';
 import '../../../core/services/admin_service.dart';
 import '../../../core/utils/ui_helpers.dart';
 import '../../admin/providers/back_office_providers.dart';
@@ -46,6 +48,7 @@ class InstructorFeesPage extends ConsumerWidget {
     final instructors = ref.watch(rawInstructorsProvider);
     final payouts = ref.watch(payoutsProvider);
     final names = ref.watch(locationNamesProvider);
+    final schoolProfile = ref.watch(schoolProfileProvider).valueOrNull;
     if (instructors.hasError) return Center(child: Text('Unable to load instructors: ${instructors.error}'));
     if (payouts.hasError) return Center(child: Text('Unable to load payments: ${payouts.error}'));
     if (!instructors.hasValue || !payouts.hasValue) return const Center(child: CircularProgressIndicator());
@@ -150,6 +153,27 @@ class InstructorFeesPage extends ConsumerWidget {
                 if (names[p['locationId']] != null) '${names[p['locationId']]}',
                 if ('${p['notes'] ?? ''}'.isNotEmpty) '${p['notes']}',
               ].join('  •  ')),
+              trailing: IconButton(
+                tooltip: 'Download receipt',
+                icon: const Icon(Icons.download_for_offline_outlined),
+                onPressed: () async {
+                  try {
+                    final paidAt = AdminService.when(p, ['paidAt', 'createdAt']) ?? DateTime.now();
+                    await PaymentReceiptService.download(
+                      schoolName: schoolNameOf(schoolProfile),
+                      recipientName: '${p['instructorName'] ?? 'Instructor'}',
+                      paymentType: 'Instructor fee payment',
+                      paymentDate: paidAt,
+                      amount: AdminService.number(p['amount']),
+                      transactionNumber: '${p['transactionNo'] ?? p['id'] ?? ''}',
+                      paymentMethod: '${p['method'] ?? ''}',
+                      period: '${p['period'] ?? ''}',
+                    );
+                  } catch (e) {
+                    if (context.mounted) showSnack(context, 'Receipt download failed: $e');
+                  }
+                },
+              ),
             ),
           ),
       ],

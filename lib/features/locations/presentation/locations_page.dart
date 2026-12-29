@@ -328,7 +328,7 @@ class _OperatorDialogState extends State<_OperatorDialog> {
                 onChanged: (v) => setState(() => _location = v ?? _location),
               ),
               TextFormField(controller: _name, decoration: const InputDecoration(labelText: 'Full name'), validator: (v) => (v ?? '').trim().isEmpty ? 'Required' : null),
-              TextFormField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone'), validator: ContactValidators.validateIndiaMobile),
+              TextFormField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone'), validator: ContactValidators.validateUkMobile),
               TextFormField(
                 controller: _username,
                 decoration: const InputDecoration(labelText: 'Username (for login)'),

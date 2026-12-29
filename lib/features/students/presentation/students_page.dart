@@ -1,4 +1,4 @@
-﻿// Developed by @Ramana Code Softwares
+// Developed by @Ramana Code Softwares
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -228,6 +228,7 @@ class _StudentsPageState extends ConsumerState<StudentsPage> {
                                   onSelectChanged: (_) => showDetailsDialog(
                                     context,
                                     title: 'Student details',
+                                    photoUrl: student.photoUrl,
                                     details: [
                                       MapEntry('Name', student.name),
                                       MapEntry('Phone', student.phone),
@@ -327,6 +328,7 @@ class _StudentCard extends StatelessWidget {
         onTap: () => showDetailsDialog(
           context,
           title: 'Student details',
+          photoUrl: student.photoUrl,
           details: [
             MapEntry('Name', student.name),
             MapEntry('Phone', student.phone),

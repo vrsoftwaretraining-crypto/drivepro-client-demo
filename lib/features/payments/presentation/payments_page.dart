@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/models/student.dart';
 import '../../../core/providers/auth_providers.dart';
+import '../../../core/providers/school_profile_provider.dart';
+import '../../../core/services/payment_receipt_service.dart';
 import '../../students/providers/student_providers.dart';
 import '../providers/payment_providers.dart';
 import '../../../core/widgets/details_dialog.dart';
@@ -17,6 +19,7 @@ class PaymentsPage extends ConsumerWidget {
     final students = ref.watch(studentsProvider);
     final payments = ref.watch(paymentsProvider);
     final user = ref.watch(appUserProvider).valueOrNull;
+    final schoolProfile = ref.watch(schoolProfileProvider).valueOrNull;
     final canManage = user?.isMainAdmin ?? false;
     return Scaffold(
         body: Padding(
@@ -72,10 +75,32 @@ class PaymentsPage extends ConsumerWidget {
                                     title: Text(p.studentName),
                                     subtitle: Text(
                                         '${p.receiptNo} • ${p.method.toUpperCase()} • ${DateFormat.yMMMd().format(p.paidAt)}',),
-                                    trailing: Text(
-                                        '£${p.amount.toStringAsFixed(2)}',
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.bold,),),);
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text('£${p.amount.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                        const SizedBox(width: 6),
+                                        IconButton(
+                                          tooltip: 'Download receipt',
+                                          icon: const Icon(Icons.download_for_offline_outlined),
+                                          onPressed: () async {
+                                            try {
+                                              await PaymentReceiptService.download(
+                                                schoolName: schoolNameOf(schoolProfile),
+                                                recipientName: p.studentName,
+                                                paymentType: 'Student fee payment',
+                                                paymentDate: p.paidAt,
+                                                amount: p.amount,
+                                                transactionNumber: p.receiptNo.trim().isNotEmpty ? p.receiptNo : p.id,
+                                                paymentMethod: p.method.toUpperCase(),
+                                              );
+                                            } catch (e) {
+                                              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Receipt download failed: $e')));
+                                            }
+                                          },
+                                        ),
+                                      ],
+                                    ),);
                               },),
                       error: (e, _) =>
                           Center(child: Text('Could not load payments: $e')),

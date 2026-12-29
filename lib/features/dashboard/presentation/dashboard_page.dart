@@ -251,15 +251,15 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
               ),
             ),
       appBar: AppBar(
-        foregroundColor: Colors.white,
+        foregroundColor: const Color(0xFF183153),
         titleTextStyle: const TextStyle(
-            color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+            color: Color(0xFF183153), fontSize: 20, fontWeight: FontWeight.w800),
         flexibleSpace: const DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(colors: [
-              Color(0xFF142645),
-              Color(0xFF2855A4),
-              Color(0xFF6049B8)
+              Color(0xFFE7F1FF),
+              Color(0xFFD5E8F5),
+              Color(0xFFDDF3EC)
             ]),
           ),
         ),
@@ -278,7 +278,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Colors.white, fontWeight: FontWeight.w700),
+                        color: const Color(0xFF183153), fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
@@ -418,7 +418,7 @@ class _LocationSwitcher extends ConsumerWidget {
       onSelected: (v) => ref.read(activeLocationProvider.notifier).state =
           v.isEmpty ? null : v,
       itemBuilder: (_) => [
-        const PopupMenuItem<String>(value: '', child: Text('All locations')),
+        const PopupMenuItem<String>(value: '', child: Text('All Locations')),
         for (final l in locations)
           PopupMenuItem<String>(value: l.id, child: Text(l.name)),
       ],
@@ -432,7 +432,7 @@ class _LocationSwitcher extends ConsumerWidget {
                 constraints: const BoxConstraints(maxWidth: 135),
                 child: Text(
                     active == null
-                        ? 'All locations'
+                        ? 'All Locations'
                         : (names[active] ?? 'Location'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis)),
@@ -472,7 +472,7 @@ class _BrandTitle extends StatelessWidget {
       ),
       const SizedBox(width: 10),
       Flexible(
-          child: Text(appNameOf(profile), overflow: TextOverflow.ellipsis)),
+          child: const Text('Motor Driving', overflow: TextOverflow.ellipsis, style: TextStyle(color: Color(0xFF183153), fontWeight: FontWeight.w800))),
     ]);
   }
 }

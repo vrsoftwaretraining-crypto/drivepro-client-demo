@@ -9,6 +9,7 @@ import '../../../core/config/provider_config.dart';
 import '../../../core/network/drivepro_api.dart';
 import '../../../core/services/telephony_provider.dart';
 import '../../../core/services/telephony_settings_service.dart';
+import '../../../core/utils/contact_validators.dart';
 import '../data/call_autoreply_channel.dart';
 
 /// Unified telephony settings page.
@@ -388,8 +389,8 @@ class _CallAutoReplyPageState extends State<CallAutoReplyPage>
   }
 
   Future<void> _test() async {
-    if (_testNumber.text.replaceAll(RegExp(r'\D'), '').length < 10) {
-      _snack('Enter a 10-digit mobile number for the test SMS.');
+    if (ContactValidators.validateUkMobile(_testNumber.text) != null) {
+      _snack('Enter a valid UK mobile number for the test SMS (e.g. 07123 456789).');
       return;
     }
     await _save();

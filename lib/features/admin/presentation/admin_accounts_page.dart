@@ -55,7 +55,7 @@ class AdminAccountsPage extends StatelessWidget {
                   ],
                   TextFormField(controller: name, decoration: const InputDecoration(labelText: 'Full name'), validator: (v) => (v ?? '').trim().isEmpty ? 'Required' : null),
                   TextFormField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email (login)'), validator: ContactValidators.validateEmail),
-                  TextFormField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone'), validator: ContactValidators.validateIndiaMobile),
+                  TextFormField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone'), validator: ContactValidators.validateUkMobile),
                 ]),
               ),
             ),

@@ -517,7 +517,8 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
 
   String _whatsApp(String phone, SlotBooking b) {
     var digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.length == 10) digits = '91$digits';
+    if (digits.startsWith('0') && digits.length == 11) digits = '44${digits.substring(1)}';
+    if (digits.startsWith('0044')) digits = digits.substring(2);
     final text = Uri.encodeComponent('Hello ${b.name}, your driving slot on ${fmtDay(b.startAt)} at ${fmtTime(b.startAt)} (${b.location}) is ${b.status}.');
     return 'https://wa.me/$digits?text=$text';
   }
