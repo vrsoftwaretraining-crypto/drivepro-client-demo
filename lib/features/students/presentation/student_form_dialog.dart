@@ -1,12 +1,12 @@
-// Developed by @Ramana Code Softwares
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/models/student.dart';
 import '../../../core/services/profile_photo_service.dart';
 import '../../../core/utils/contact_validators.dart';
-
 import '../../../core/utils/ui_helpers.dart';
+
 class StudentFormDialog extends StatefulWidget {
   const StudentFormDialog({super.key, this.student});
 
@@ -18,6 +18,8 @@ class StudentFormDialog extends StatefulWidget {
 
 class _StudentFormDialogState extends State<StudentFormDialog> {
   final _formKey = GlobalKey<FormState>();
+  final ScrollController _scrollController = ScrollController();
+
   late final TextEditingController _name;
   late final TextEditingController _phone;
   late final TextEditingController _email;
@@ -30,13 +32,17 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
   void initState() {
     super.initState();
     final student = widget.student;
+
     _name = TextEditingController(text: student?.name ?? '');
     _phone = TextEditingController(text: student?.phone ?? '');
     _email = TextEditingController(text: student?.email ?? '');
     _course = TextEditingController(text: student?.course ?? 'Car');
-    _totalFee =
-        TextEditingController(text: student?.totalFee.toString() ?? '0');
-    _paidFee = TextEditingController(text: student?.paidFee.toString() ?? '0');
+    _totalFee = TextEditingController(
+      text: student?.totalFee.toString() ?? '0',
+    );
+    _paidFee = TextEditingController(
+      text: student?.paidFee.toString() ?? '0',
+    );
     _photoUrl = TextEditingController(text: student?.photoUrl ?? '');
   }
 
@@ -49,20 +55,41 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
     _totalFee.dispose();
     _paidFee.dispose();
     _photoUrl.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
   Future<void> _uploadPhoto() async {
-    try { final url = await ProfilePhotoService.pickAndUpload(folder: 'students', userId: widget.student?.id ?? 'pending-${DateTime.now().microsecondsSinceEpoch}'); if (url != null && mounted) setState(() => _photoUrl.text = url); } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Photo upload failed: $e'))); }
+    try {
+      final url = await ProfilePhotoService.pickAndUpload(
+        folder: 'students',
+        userId: widget.student?.id ??
+            'pending-${DateTime.now().microsecondsSinceEpoch}',
+      );
+
+      if (url != null && mounted) {
+        setState(() => _photoUrl.text = url);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Photo upload failed: $e')),
+        );
+      }
+    }
   }
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
+
     final total = double.tryParse(_totalFee.text.trim()) ?? 0;
     final paid = double.tryParse(_paidFee.text.trim()) ?? 0;
+
     if (paid > total) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Paid fee cannot exceed total fee.')),
+        const SnackBar(
+          content: Text('Paid fee cannot exceed total fee.'),
+        ),
       );
       return;
     }
@@ -70,10 +97,10 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
     Navigator.of(context).pop(
       Student(
         id: widget.student?.id ?? '',
-        name: _name.text,
-        phone: _phone.text,
-        email: _email.text,
-        course: _course.text,
+        name: _name.text.trim(),
+        phone: _phone.text.trim(),
+        email: _email.text.trim(),
+        course: _course.text.trim(),
         totalFee: total,
         paidFee: paid,
         active: widget.student?.active ?? true,
@@ -83,36 +110,138 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
     );
   }
 
+  KeyEventResult _handleScrollKey(
+    FocusNode node,
+    KeyEvent event,
+  ) {
+    if (event is! KeyDownEvent || !_scrollController.hasClients) {
+      return KeyEventResult.ignored;
+    }
+
+    final position = _scrollController.position;
+    final key = event.logicalKey;
+
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _scrollController.jumpTo(
+        (position.pixels + 50).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _scrollController.jumpTo(
+        (position.pixels - 50).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.pageDown) {
+      _scrollController.jumpTo(
+        (position.pixels + position.viewportDimension).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.pageUp) {
+      _scrollController.jumpTo(
+        (position.pixels - position.viewportDimension).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.home) {
+      _scrollController.jumpTo(position.minScrollExtent);
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.end) {
+      _scrollController.jumpTo(position.maxScrollExtent);
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.student == null ? 'Add student' : 'Edit student'),
+      title: Text(
+        widget.student == null ? 'Add student' : 'Edit student',
+      ),
       content: SizedBox(
         width: ResponsiveLayout.dialogWidth(context, 440),
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _field(_name, 'Full name'),
-                _field(_phone, 'Phone number', keyboard: TextInputType.phone),
-                _field(
-                  _email,
-                  widget.student == null ? 'Email (used as login)' : 'Email',
-                  keyboard: TextInputType.emailAddress,
-                  required: true,
+        height: MediaQuery.sizeOf(context).height * 0.65,
+        child: Focus(
+          onKeyEvent: _handleScrollKey,
+          child: Scrollbar(
+            controller: _scrollController,
+            thumbVisibility: true,
+            trackVisibility: true,
+            thickness: 10,
+            radius: const Radius.circular(8),
+            interactive: true,
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              padding: const EdgeInsets.only(right: 14),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _field(_name, 'Full name'),
+                    _field(
+                      _phone,
+                      'Phone number',
+                      keyboard: TextInputType.phone,
+                    ),
+                    _field(
+                      _email,
+                      widget.student == null
+                          ? 'Email (used as login)'
+                          : 'Email',
+                      keyboard: TextInputType.emailAddress,
+                    ),
+                    _field(_course, 'Course'),
+                    _field(
+                      _totalFee,
+                      'Total fee',
+                      keyboard: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: OutlinedButton.icon(
+                          onPressed: _uploadPhoto,
+                          icon: const Icon(Icons.add_a_photo_outlined),
+                          label: const Text('Add Photo'),
+                        ),
+                      ),
+                    ),
+                    _field(
+                      _paidFee,
+                      'Paid fee',
+                      keyboard: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                    ),
+                  ],
                 ),
-                _field(_course, 'Course'),
-                _field(_totalFee, 'Total fee',
-                    keyboard:
-                        const TextInputType.numberWithOptions(decimal: true),),
-                _field(_photoUrl, 'Profile photo URL (HTTPS)', required: false),
-                Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(onPressed: _uploadPhoto, icon: const Icon(Icons.upload), label: const Text('Upload profile photo'))),
-                _field(_paidFee, 'Paid fee',
-                    keyboard:
-                        const TextInputType.numberWithOptions(decimal: true),),
-              ],
+              ),
             ),
           ),
         ),
@@ -146,20 +275,29 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
           if (required && (value == null || value.trim().isEmpty)) {
             return '$label is required.';
           }
+
           if (label.startsWith('Email')) {
-            return ContactValidators.validateEmail(value, required: required);
+            return ContactValidators.validateEmail(
+              value,
+              required: required,
+            );
           }
+
           if (label.startsWith('Phone')) {
             return ContactValidators.validateUkMobile(value);
           }
+
           if ((label == 'Total fee' || label == 'Paid fee') &&
               value != null &&
-              (double.tryParse(value) == null || double.parse(value) < 0)) {
+              (double.tryParse(value) == null ||
+                  double.parse(value) < 0)) {
             return 'Enter a valid non-negative amount.';
           }
+
           return null;
         },
       ),
     );
   }
 }
+
