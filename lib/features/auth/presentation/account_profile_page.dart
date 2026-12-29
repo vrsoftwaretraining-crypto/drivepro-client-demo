@@ -190,6 +190,7 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
     final menuItems = widget.user.role == 'student'
         ? const <(int, String, IconData)>[
             (0, 'Overview', Icons.dashboard_rounded),
+            (1, 'My profile', Icons.account_circle_rounded),
             (2, 'Schedule slots', Icons.calendar_month_rounded),
             (3, 'Lessons & progress', Icons.route_rounded),
             (4, 'Fee payments', Icons.account_balance_wallet_rounded),
@@ -198,6 +199,7 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
           ]
         : const <(int, String, IconData)>[
             (0, 'Overview', Icons.dashboard_rounded),
+            (1, 'My profile', Icons.account_circle_rounded),
             (2, 'Mark attendance', Icons.fact_check_rounded),
             (3, 'Schedule slots', Icons.calendar_month_rounded),
             (4, 'Lessons & schedule', Icons.event_note_rounded),
@@ -207,225 +209,445 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
           ];
     return Scaffold(
       drawer: Drawer(
-        child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            children: [
-              ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                title: Text(widget.user.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text(widget.user.role == 'student' ? 'Student menu' : 'Instructor menu'),
-              ),
-              const Divider(),
-              for (final item in menuItems)
-                ListTile(
-                  leading: Icon(item.$3),
-                  title: Text(item.$2),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    Navigator.of(context).pop();
-                    widget.onNavigate?.call(item.$1);
-                  },
-                ),
-            ],
-          ),
-        ),
+        child: SafeArea(child: _buildProfileSidebar(menuItems, drawer: true)),
       ),
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: MediaQuery.sizeOf(context).width < 700
+            ? Builder(
+                builder: (context) => IconButton(
+                  tooltip: 'Open menu',
+                  onPressed: () => Scaffold.of(context).openDrawer(),
+                  icon: const Icon(Icons.menu_rounded),
+                ),
+              )
+            : null,
         title: const Text('My profile'),
         actions: [
-          IconButton(tooltip: 'Back to dashboard', onPressed: _goBack, icon: const Icon(Icons.arrow_back_rounded)),
+          IconButton(
+            tooltip: 'Back to dashboard',
+            onPressed: _goBack,
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
         ],
       ),
-      body: Shortcuts(
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.escape): _CloseProfileIntent(),
-          SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true):
-              _CloseProfileIntent(),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final showSidebar = constraints.maxWidth >= 700;
+          return Row(
+            children: [
+              if (showSidebar)
+                SizedBox(
+                  width: 258,
+                  child: _buildProfileSidebar(menuItems, drawer: false),
+                ),
+              Expanded(
+                child: Shortcuts(
+                  shortcuts: const <ShortcutActivator, Intent>{
+                    SingleActivator(LogicalKeyboardKey.escape):
+                        _CloseProfileIntent(),
+                    SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true):
+                        _CloseProfileIntent(),
+                  },
+                  child: Actions(
+                    actions: <Type, Action<Intent>>{
+                      _CloseProfileIntent: CallbackAction<_CloseProfileIntent>(
+                        onInvoke: (_) {
+                          _goBack();
+                          return null;
+                        },
+                      ),
+                    },
+                    child: ColoredBox(
+                      color: const Color(0xFFF3F6FB),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 820),
+                          child: ListView(
+                            padding: const EdgeInsets.all(20),
+                            children: [
+                              Text(
+                                  'Manage your contact details and profile photo.',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodyLarge
+                                      ?.copyWith(
+                                          color: colors.onSurfaceVariant)),
+                              const SizedBox(height: 18),
+                              Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: LayoutBuilder(
+                                      builder: (context, constraints) {
+                                    final compact = constraints.maxWidth < 520;
+                                    final avatar = CircleAvatar(
+                                      radius: compact ? 38 : 46,
+                                      backgroundColor: colors.primaryContainer,
+                                      backgroundImage: _photoUrl.isNotEmpty
+                                          ? NetworkImage(_photoUrl)
+                                          : null,
+                                      child: _photoUrl.isEmpty
+                                          ? Icon(Icons.person_rounded,
+                                              size: compact ? 38 : 46,
+                                              color: colors.onPrimaryContainer)
+                                          : null,
+                                    );
+                                    final photoDescription = Expanded(
+                                      child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text('Profile photo',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleMedium
+                                                    ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w800)),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                                _photoUrl.isEmpty
+                                                    ? 'Add a clear photo so your school team can recognise you.'
+                                                    : 'Your current photo is visible on your profile.',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodyMedium
+                                                    ?.copyWith(
+                                                        color: colors
+                                                            .onSurfaceVariant)),
+                                          ]),
+                                    );
+                                    return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (compact)
+                                            Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.center,
+                                                children: [
+                                                  avatar,
+                                                  const SizedBox(width: 14),
+                                                  photoDescription
+                                                ])
+                                          else
+                                            Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.center,
+                                                children: [
+                                                  avatar,
+                                                  const SizedBox(width: 18),
+                                                  photoDescription
+                                                ]),
+                                          const SizedBox(height: 18),
+                                          Wrap(
+                                              spacing: 10,
+                                              runSpacing: 10,
+                                              children: [
+                                                FilledButton.icon(
+                                                  onPressed: _busy
+                                                      ? null
+                                                      : _uploadPhoto,
+                                                  icon: _busy
+                                                      ? const SizedBox(
+                                                          width: 18,
+                                                          height: 18,
+                                                          child:
+                                                              CircularProgressIndicator(
+                                                                  strokeWidth:
+                                                                      2))
+                                                      : const Icon(
+                                                          Icons.upload_rounded),
+                                                  label: Text(_busy
+                                                      ? 'Working…'
+                                                      : (_photoUrl.isEmpty
+                                                          ? 'Add photo'
+                                                          : 'Change photo')),
+                                                ),
+                                                if (_photoUrl.isNotEmpty)
+                                                  OutlinedButton.icon(
+                                                      onPressed: _busy
+                                                          ? null
+                                                          : _removePhoto,
+                                                      icon: const Icon(Icons
+                                                          .delete_outline_rounded),
+                                                      label: const Text(
+                                                          'Remove photo')),
+                                              ]),
+                                        ]);
+                                  }),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: _loading
+                                      ? const Center(
+                                          child: Padding(
+                                              padding: EdgeInsets.all(20),
+                                              child:
+                                                  CircularProgressIndicator()))
+                                      : Form(
+                                          key: _formKey,
+                                          child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                Text('Personal details',
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .titleLarge
+                                                        ?.copyWith(
+                                                            fontWeight:
+                                                                FontWeight
+                                                                    .w800)),
+                                                const SizedBox(height: 16),
+                                                TextFormField(
+                                                    controller: _name,
+                                                    textCapitalization:
+                                                        TextCapitalization
+                                                            .words,
+                                                    decoration:
+                                                        const InputDecoration(
+                                                            labelText:
+                                                                'Full name',
+                                                            prefixIcon: Icon(Icons
+                                                                .badge_outlined)),
+                                                    validator: (value) => (value ??
+                                                                    '')
+                                                                .trim()
+                                                                .length <
+                                                            2
+                                                        ? 'Enter your full name.'
+                                                        : null),
+                                                const SizedBox(height: 12),
+                                                TextFormField(
+                                                    initialValue: _email,
+                                                    readOnly: true,
+                                                    decoration:
+                                                        const InputDecoration(
+                                                            labelText:
+                                                                'Email address',
+                                                            prefixIcon: Icon(Icons
+                                                                .email_outlined))),
+                                                const SizedBox(height: 12),
+                                                TextFormField(
+                                                    controller: _phone,
+                                                    keyboardType:
+                                                        TextInputType.phone,
+                                                    decoration:
+                                                        const InputDecoration(
+                                                            labelText:
+                                                                'Phone number',
+                                                            prefixIcon: Icon(Icons
+                                                                .phone_outlined)),
+                                                    validator: (value) =>
+                                                        ContactValidators
+                                                            .validateUkMobile(
+                                                                value,
+                                                                required:
+                                                                    false)),
+                                                const SizedBox(height: 18),
+                                                Align(
+                                                    alignment:
+                                                        Alignment.centerRight,
+                                                    child: FilledButton.icon(
+                                                        onPressed: _busy
+                                                            ? null
+                                                            : () => _save(),
+                                                        icon: const Icon(Icons
+                                                            .save_outlined),
+                                                        label: const Text(
+                                                            'Save profile'))),
+                                              ]),
+                                        ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
         },
-        child: Actions(
-          actions: <Type, Action<Intent>>{
-            _CloseProfileIntent: CallbackAction<_CloseProfileIntent>(
-              onInvoke: (_) {
-                _goBack();
-                return null;
+      ),
+    );
+  }
+
+  Widget _buildProfileSidebar(
+    List<(int, String, IconData)> menuItems, {
+    required bool drawer,
+  }) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF101A35), Color(0xFF172B52), Color(0xFF1B3B68)],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x220B1730),
+            blurRadius: 18,
+            offset: Offset(5, 0),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 22, 18, 16),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: const Color(0xFFB7D6FF),
+                  child: Text(
+                    widget.user.name.trim().isEmpty
+                        ? '?'
+                        : widget.user.name.trim()[0].toUpperCase(),
+                    style: const TextStyle(
+                      color: Color(0xFF12213F),
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.user.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                      Text(
+                        widget.user.role == 'student'
+                            ? 'Student workspace'
+                            : 'Instructor workspace',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFFB9CBE7),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 18),
+            child: Divider(color: Color(0xFF355078)),
+          ),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
+              itemCount: menuItems.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 5),
+              itemBuilder: (context, index) {
+                final item = menuItems[index];
+                final selected = item.$1 == 1;
+                return Material(
+                  color: selected
+                      ? const Color(0xFF287BE5)
+                      : const Color(0xFF1B3155),
+                  borderRadius: BorderRadius.circular(13),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(13),
+                    onTap: () {
+                      if (selected) {
+                        if (drawer) Navigator.of(context).pop();
+                        return;
+                      }
+                      if (drawer) Navigator.of(context).pop();
+                      Navigator.of(context).maybePop();
+                      widget.onNavigate?.call(item.$1);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 13,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(
+                          color: selected
+                              ? Colors.white.withValues(alpha: .26)
+                              : const Color(0xFF355078),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            item.$3,
+                            color: selected
+                                ? Colors.white
+                                : const Color(0xFFBFD4F5),
+                            size: 21,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              item.$2,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: selected
+                                    ? Colors.white
+                                    : const Color(0xFFF3F6FC),
+                                fontWeight: selected
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (selected)
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
               },
             ),
-          },
-          child: ColoredBox(
-            color: const Color(0xFFF3F6FB),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 820),
-                child: ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    Text('Manage your contact details and profile photo.',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyLarge
-                            ?.copyWith(color: colors.onSurfaceVariant)),
-                    const SizedBox(height: 18),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: LayoutBuilder(builder: (context, constraints) {
-                          final compact = constraints.maxWidth < 520;
-                          final avatar = CircleAvatar(
-                            radius: compact ? 38 : 46,
-                            backgroundColor: colors.primaryContainer,
-                            backgroundImage: _photoUrl.isNotEmpty
-                                ? NetworkImage(_photoUrl)
-                                : null,
-                            child: _photoUrl.isEmpty
-                                ? Icon(Icons.person_rounded,
-                                    size: compact ? 38 : 46,
-                                    color: colors.onPrimaryContainer)
-                                : null,
-                          );
-                          final photoDescription = Expanded(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Profile photo',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                              fontWeight: FontWeight.w800)),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                      _photoUrl.isEmpty
-                                          ? 'Add a clear photo so your school team can recognise you.'
-                                          : 'Your current photo is visible on your profile.',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.copyWith(
-                                              color: colors.onSurfaceVariant)),
-                                ]),
-                          );
-                          return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (compact)
-                                  Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      children: [
-                                        avatar,
-                                        const SizedBox(width: 14),
-                                        photoDescription
-                                      ])
-                                else
-                                  Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      children: [
-                                        avatar,
-                                        const SizedBox(width: 18),
-                                        photoDescription
-                                      ]),
-                                const SizedBox(height: 18),
-                                Wrap(spacing: 10, runSpacing: 10, children: [
-                                  FilledButton.icon(
-                                    onPressed: _busy ? null : _uploadPhoto,
-                                    icon: _busy
-                                        ? const SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                                strokeWidth: 2))
-                                        : const Icon(Icons.upload_rounded),
-                                    label: Text(_busy
-                                        ? 'Working…'
-                                        : (_photoUrl.isEmpty
-                                            ? 'Add photo'
-                                            : 'Change photo')),
-                                  ),
-                                  if (_photoUrl.isNotEmpty)
-                                    OutlinedButton.icon(
-                                        onPressed: _busy ? null : _removePhoto,
-                                        icon: const Icon(
-                                            Icons.delete_outline_rounded),
-                                        label: const Text('Remove photo')),
-                                ]),
-                              ]);
-                        }),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: _loading
-                            ? const Center(
-                                child: Padding(
-                                    padding: EdgeInsets.all(20),
-                                    child: CircularProgressIndicator()))
-                            : Form(
-                                key: _formKey,
-                                child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Text('Personal details',
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleLarge
-                                              ?.copyWith(
-                                                  fontWeight: FontWeight.w800)),
-                                      const SizedBox(height: 16),
-                                      TextFormField(
-                                          controller: _name,
-                                          textCapitalization:
-                                              TextCapitalization.words,
-                                          decoration: const InputDecoration(
-                                              labelText: 'Full name',
-                                              prefixIcon:
-                                                  Icon(Icons.badge_outlined)),
-                                          validator: (value) =>
-                                              (value ?? '').trim().length < 2
-                                                  ? 'Enter your full name.'
-                                                  : null),
-                                      const SizedBox(height: 12),
-                                      TextFormField(
-                                          initialValue: _email,
-                                          readOnly: true,
-                                          decoration: const InputDecoration(
-                                              labelText: 'Email address',
-                                              prefixIcon:
-                                                  Icon(Icons.email_outlined))),
-                                      const SizedBox(height: 12),
-                                      TextFormField(
-                                          controller: _phone,
-                                          keyboardType: TextInputType.phone,
-                                          decoration: const InputDecoration(
-                                              labelText: 'Phone number',
-                                              prefixIcon:
-                                                  Icon(Icons.phone_outlined)),
-                                          validator: (value) =>
-                                              ContactValidators.validateUkMobile(value, required: false)),
-                                      const SizedBox(height: 18),
-                                      Align(
-                                          alignment: Alignment.centerRight,
-                                          child: FilledButton.icon(
-                                              onPressed:
-                                                  _busy ? null : () => _save(),
-                                              icon: const Icon(
-                                                  Icons.save_outlined),
-                                              label:
-                                                  const Text('Save profile'))),
-                                    ]),
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 18),
+            child: Divider(color: Color(0xFF355078)),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text(
+              'DrivePro • ${widget.user.role.toUpperCase()}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFFB9CBE7),
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
