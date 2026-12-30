@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:http/http.dart' as http;
+import 'package:printing/printing.dart';
 
 import '../../../core/models/app_user.dart';
 import '../../../core/widgets/details_dialog.dart';
@@ -79,6 +81,7 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
   final _attendanceKey = GlobalKey();
   final _assignedKey = GlobalKey();
   final _updatesKey = GlobalKey();
+  final _certificatesKey = GlobalKey();
   int _selectedIndex = 0;
 
   @override
@@ -106,6 +109,7 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
             ('Fee payments', Icons.account_balance_wallet_rounded),
             ('Attendance records', Icons.fact_check_rounded),
             ('Notifications', Icons.notifications_active_rounded),
+            ('My Certificates', Icons.workspace_premium_rounded),
           ]
         : const <(String, IconData)>[
             ('Overview', Icons.dashboard_rounded),
@@ -338,6 +342,62 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
                                       Text(data['message'] as String? ?? ''),
                                 ))
                             .toList(),
+                      ),
+                    ),
+                  if (_selectedIndex == 7)
+                    _recordCard(
+                      key: _certificatesKey,
+                      title: 'My Certificates',
+                      stream: _watchMyCertificates(uid),
+                      empty: 'No certificates have been issued to your account yet.',
+                      builder: (docs) => Column(
+                        children: docs.map((data) {
+                          final certificateId = (data['id'] ?? '').toString();
+                          final fileName = (data['fileName'] ??
+                                  'course-completion.pdf')
+                              .toString();
+                          final issuedAt = _portalDate(
+                              data['issuedAt'] ?? data['issueDate']);
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const CircleAvatar(
+                              child: Icon(Icons.picture_as_pdf_outlined),
+                            ),
+                            title: Text(data['studentName'] as String? ??
+                                'Course completion certificate'),
+                            subtitle: Text(
+                              'Course: ${data['course'] ?? '-'}'
+                              '${issuedAt == null ? '' : ' • Issued: ${DateFormat.yMMMd().format(issuedAt)}'}',
+                            ),
+                            trailing: Wrap(
+                              spacing: 4,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Preview certificate',
+                                  icon: const Icon(Icons.visibility_outlined),
+                                  onPressed: certificateId.isEmpty
+                                      ? null
+                                      : () => _openStudentCertificate(
+                                            certificateId,
+                                            fileName,
+                                            download: false,
+                                          ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Download certificate',
+                                  icon: const Icon(Icons.download_rounded),
+                                  onPressed: certificateId.isEmpty
+                                      ? null
+                                      : () => _openStudentCertificate(
+                                            certificateId,
+                                            fileName,
+                                            download: true,
+                                          ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
                       ),
                     ),
                 ] else ...[
@@ -633,7 +693,8 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
             _lessonsKey,
             _feesKey,
             _attendanceKey,
-            _updatesKey
+            _updatesKey,
+            _certificatesKey
           ]
         : [
             _profileKey,
@@ -770,6 +831,70 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
         ]),
       ),
     );
+  }
+
+  Stream<List<Map<String, dynamic>>> _watchMyCertificates(String uid) {
+    if (ProviderConfig.hasApi) {
+      return ApiPollingStream.periodic(() async {
+        // The API applies the ownership filter on the server using the
+        // authenticated student's linked student record.
+        return DriveProApi.instance.list('certificates', limit: 500);
+      });
+    }
+
+    return Backend.firestore
+        .collection('students')
+        .where('userId', isEqualTo: uid)
+        .snapshots()
+        .asyncMap((students) async {
+      final studentIds = students.docs.map((doc) => doc.id).toList();
+      if (studentIds.isEmpty) return <Map<String, dynamic>>[];
+      final certificates = await Backend.firestore
+          .collection('certificates')
+          .where('studentId', whereIn: studentIds.take(30).toList())
+          .get();
+      return certificates.docs
+          .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
+          .toList();
+    });
+  }
+
+  Future<void> _openStudentCertificate(
+    String certificateId,
+    String fileName, {
+    required bool download,
+  }) async {
+    try {
+      final result = await DriveProApi.instance.get(
+        '/v1/certificates/${Uri.encodeComponent(certificateId)}/download',
+      );
+      final url = (result['downloadUrl'] ?? '').toString();
+      if (url.isEmpty || !url.startsWith('https://')) {
+        throw StateError('The server did not provide a valid secure download link.');
+      }
+      final response = await http.get(Uri.parse(url));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError('Certificate download failed (${response.statusCode}).');
+      }
+      final safeName = fileName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      if (download) {
+        await Printing.sharePdf(
+          bytes: response.bodyBytes,
+          filename: safeName.isEmpty ? 'certificate.pdf' : safeName,
+        );
+      } else {
+        await Printing.layoutPdf(
+          onLayout: (_) async => response.bodyBytes,
+          name: safeName.isEmpty ? 'certificate.pdf' : safeName,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Certificate ${download ? 'download' : 'preview'} failed: $error')),
+        );
+      }
+    }
   }
 
   void _activatePortalItem(

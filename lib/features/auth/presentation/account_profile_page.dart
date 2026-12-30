@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +28,8 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
   late final _phone = TextEditingController();
   String _email = '';
   String _photoUrl = '';
+  Uint8List? _pendingPhotoBytes;
+  bool _photoNeedsUpload = false;
   bool _loading = true;
   bool _busy = false;
 
@@ -82,15 +86,31 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
   }
 
   Future<void> _save({String? photoUrl}) async {
-    if (photoUrl == null && !(_formKey.currentState?.validate() ?? false))
-      return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
     setState(() => _busy = true);
-    final patch = <String, dynamic>{
-      if (photoUrl == null) 'name': _name.text.trim(),
-      if (photoUrl == null) 'phone': _phone.text.trim(),
-      if (photoUrl != null) 'photoUrl': photoUrl,
-    };
     try {
+      // Upload first. Do not write a new photo URL to the profile unless
+      // Cloudinary returns a valid HTTPS URL successfully.
+      var resolvedPhotoUrl = photoUrl;
+      if (resolvedPhotoUrl == null && _photoNeedsUpload) {
+        final bytes = _pendingPhotoBytes;
+        if (bytes == null || bytes.isEmpty) {
+          throw StateError('Please select the profile photo again.');
+        }
+        resolvedPhotoUrl = await ProfilePhotoService.uploadBytes(
+          bytes,
+          folder: widget.user.role,
+          userId: widget.user.uid,
+        );
+      }
+
+      final patch = <String, dynamic>{
+        'name': _name.text.trim(),
+        'phone': _phone.text.trim(),
+        if (resolvedPhotoUrl != null) 'photoUrl': resolvedPhotoUrl,
+      };
+
       if (ProviderConfig.hasApi) {
         await DriveProApi.instance.patch('/v1/me/profile', patch);
       } else {
@@ -101,14 +121,16 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
           SetOptions(merge: true),
         );
         if (widget.user.role == 'student' || widget.user.role == 'instructor') {
-          batch.update(
+          batch.set(
             Backend.firestore
                 .collection(_memberCollection)
                 .doc(widget.user.uid),
             {...patch, 'updatedAt': FieldValue.serverTimestamp()},
+            SetOptions(merge: true),
           );
         }
-        if (widget.user.role == 'instructor' && patch.containsKey('photoUrl')) {
+        if (widget.user.role == 'instructor' &&
+            patch.containsKey('photoUrl')) {
           batch.set(
             Backend.firestore
                 .collection('public_instructors')
@@ -118,36 +140,43 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
           );
         }
         await batch.commit();
-        if (photoUrl == null && _name.text.trim().isNotEmpty) {
+        if (_name.text.trim().isNotEmpty) {
           await FirebaseAuth.instance.currentUser
               ?.updateDisplayName(_name.text.trim());
         }
       }
-      if (photoUrl != null) _photoUrl = photoUrl;
+
+      if (resolvedPhotoUrl != null) {
+        _photoUrl = resolvedPhotoUrl;
+        _pendingPhotoBytes = null;
+        _photoNeedsUpload = false;
+      }
       if (mounted) {
         setState(() {});
-        _notice(
-            photoUrl == null ? 'Profile updated.' : 'Profile photo updated.');
+        _notice(resolvedPhotoUrl != null
+            ? 'Profile updated. Photo saved successfully.'
+            : 'Profile updated.');
       }
     } catch (error) {
-      if (mounted) _notice('Profile update failed: $error');
+      if (mounted) {
+        _notice('Profile save failed: $error. Your existing saved photo was kept.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _uploadPhoto() async {
-    setState(() => _busy = true);
     try {
-      final url = await ProfilePhotoService.pickAndUpload(
-        folder: widget.user.role,
-        userId: widget.user.uid,
-      );
-      if (url != null) await _save(photoUrl: url);
+      final bytes = await ProfilePhotoService.pickImageBytes();
+      if (bytes == null || !mounted) return;
+      setState(() {
+        _pendingPhotoBytes = bytes;
+        _photoNeedsUpload = true;
+      });
+      _notice('Photo selected. Preview it, then tap Save profile to upload.');
     } catch (error) {
-      if (mounted) _notice('Photo upload failed: $error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _notice('Could not select photo: $error');
     }
   }
 
@@ -169,7 +198,13 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
         ],
       ),
     );
-    if (confirmed == true && mounted) await _save(photoUrl: '');
+    if (confirmed == true && mounted) {
+      setState(() {
+        _pendingPhotoBytes = null;
+        _photoNeedsUpload = false;
+      });
+      await _save(photoUrl: '');
+    }
   }
 
   void _notice(String message) {
@@ -222,14 +257,13 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
                 ),
               )
             : null,
-        title: const Text('My profile'),
-        actions: [
-          IconButton(
-            tooltip: 'Back to dashboard',
-            onPressed: _goBack,
-            icon: const Icon(Icons.arrow_back_rounded),
-          ),
-        ],
+        title: Text(
+          widget.user.role == 'student'
+              ? 'Motor Driving | Student dashboard'
+              : 'Motor Driving | Instructor dashboard',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -283,10 +317,13 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
                                     final avatar = CircleAvatar(
                                       radius: compact ? 38 : 46,
                                       backgroundColor: colors.primaryContainer,
-                                      backgroundImage: _photoUrl.isNotEmpty
-                                          ? NetworkImage(_photoUrl)
-                                          : null,
-                                      child: _photoUrl.isEmpty
+                                      backgroundImage: _pendingPhotoBytes != null
+                                          ? MemoryImage(_pendingPhotoBytes!)
+                                          : (_photoUrl.isNotEmpty
+                                              ? NetworkImage(_photoUrl)
+                                              : null),
+                                      child: _pendingPhotoBytes == null &&
+                                              _photoUrl.isEmpty
                                           ? Icon(Icons.person_rounded,
                                               size: compact ? 38 : 46,
                                               color: colors.onPrimaryContainer)
@@ -306,9 +343,11 @@ class _AccountProfilePageState extends State<AccountProfilePage> {
                                                             FontWeight.w800)),
                                             const SizedBox(height: 4),
                                             Text(
-                                                _photoUrl.isEmpty
-                                                    ? 'Add a clear photo so your school team can recognise you.'
-                                                    : 'Your current photo is visible on your profile.',
+                                                _photoNeedsUpload
+                                                    ? 'New photo selected. Save profile to upload and apply it.'
+                                                    : (_photoUrl.isEmpty
+                                                        ? 'Add a clear photo so your school team can recognise you.'
+                                                        : 'Your current photo is visible on your profile.'),
                                                 style: Theme.of(context)
                                                     .textTheme
                                                     .bodyMedium

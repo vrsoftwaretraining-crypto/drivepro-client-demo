@@ -1040,6 +1040,23 @@ export async function apiHandler(req: Request, res: Response): Promise<void> {
         res.status(200).json(scoped); return;
       }
       if (principal.role === 'student' && ['students','lessons','attendance','payments','bookings','slot_bookings','schedule_slots','reminders','certificates'].includes(collection)) {
+        if (collection === 'certificates') {
+          // Certificate.studentId stores the student document ID, not the
+          // authenticated user's UID. Resolve the student's own records first.
+          const studentRows = await store.list('students', {
+            schoolId: principal.schoolId || undefined,
+            locationId: principal.locationId || undefined,
+            limit: 500
+          });
+          const ownedStudentIds = new Set(studentRows
+            .filter(row => String(row.data.userId || row.data.studentUid || row.data.uid || '') === principal.uid)
+            .map(row => row.id));
+          const scopedCertificates = rows.filter(row =>
+            ownedStudentIds.has(String(row.data.studentId || '')) &&
+            row.data.schoolId === principal.schoolId
+          );
+          res.status(200).json(scopedCertificates); return;
+        }
         const scoped = rows.filter(row => {
           const d = row.data;
           if (collection === 'schedule_slots') return d.status !== 'cancelled';
