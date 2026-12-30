@@ -351,7 +351,6 @@ export const callWebhook = onRequest(
       return;
     }
     await store.create('call_enquiries', {
-      schoolId: String(settings.schoolId || process.env.PUBLIC_SCHOOL_ID || ''),
       source: 'cloud_autoreply', provider, providerCallId: event.callId, phoneNumber: event.phoneNumber,
       callStatus: answered ? 'answered' : 'missed', rawStatus: event.status, direction: event.direction,
       durationSeconds: event.durationSeconds, recordingUrl: event.recordingUrl || null, agentName: event.agentName || null,
@@ -684,75 +683,6 @@ export const submitBookingRequest = onCall(
  * current administrator session is never replaced. Student accounts remain
  * inactive until payment confirmation; instructors are active immediately.
  */
-/**
- * One-time Admin school ID initialization.
- * Run while signed in as the active administrator.
- * Existing Firebase custom claims are preserved.
- */
-export const initializeAdminSchoolId = onCall(
-  { region: "asia-south1", maxInstances: 2 },
-  async (request) => {
-    const uid = requireAdmin(request);
-    await assertAdmin(uid);
-
-    const schoolId = "mentor-driving-london";
-    const adminRef = db.collection("users").doc(uid);
-    const [adminSnap, publicSchoolSnap, authUser] = await Promise.all([
-      adminRef.get(),
-      db.collection("public_info").doc("school").get(),
-      getAuth().getUser(uid),
-    ]);
-
-    if (!adminSnap.exists) {
-      throw new HttpsError("not-found", "Admin profile not found.");
-    }
-
-    const currentSchoolId = firstString(
-      adminSnap.data()?.schoolId,
-      adminSnap.data()?.school_id
-    );
-    if (currentSchoolId && currentSchoolId !== schoolId) {
-      throw new HttpsError(
-        "failed-precondition",
-        "Admin profile already has a different school ID."
-      );
-    }
-
-    if (firstString(publicSchoolSnap.data()?.schoolId) !== schoolId) {
-      throw new HttpsError(
-        "failed-precondition",
-        "Public school ID does not match the configured school ID."
-      );
-    }
-
-    const existingClaims = authUser.customClaims || {};
-    if (existingClaims.role && existingClaims.role !== "admin") {
-      throw new HttpsError(
-        "permission-denied",
-        "Firebase account role is not admin."
-      );
-    }
-
-    await getAuth().setCustomUserClaims(uid, {
-      ...existingClaims,
-      role: "admin",
-      schoolId,
-    });
-
-    await adminRef.update({
-      schoolId,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    logger.info("Admin school ID initialized", { uid, schoolId });
-    return {
-      success: true,
-      message: "Admin school ID initialized successfully.",
-      schoolId,
-    };
-  }
-);
-
 export const createSchoolAccount = onCall(
   { region: "asia-south1", maxInstances: 5 },
   async (request) => {
@@ -786,21 +716,22 @@ export const createSchoolAccount = onCall(
     });
 
     const adminProfileSnap = await db.collection("users").doc(uid).get();
-    const schoolId = firstString(adminProfileSnap.data()?.schoolId, adminProfileSnap.data()?.school_id);
+    const callerLocationId = firstString(request.auth?.token?.locationId);
+    const locationId = callerLocationId || firstString(data.locationId, adminProfileSnap.data()?.locationId);
     const profile = {
       uid: authUser.uid,
       name,
       email,
       phone,
       role,
-      schoolId,
+      ...(locationId ? { locationId } : {}),
       active: role === "instructor",
       paymentStatus: role === "instructor" ? "not_required" : "pending",
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     };
     try {
-      await getAuth().setCustomUserClaims(authUser.uid, { role, schoolId });
+      await getAuth().setCustomUserClaims(authUser.uid, { role, ...(locationId ? { locationId } : {}) });
       await db.collection("users").doc(authUser.uid).set(profile);
       if (role === "student") {
         const bookingRequestId = firstString(data.bookingRequestId);
@@ -810,7 +741,7 @@ export const createSchoolAccount = onCall(
         const requestData = requestSnap?.data();
         await db.collection("students").doc(authUser.uid).set({
           userId: authUser.uid,
-          schoolId,
+          ...(locationId ? { locationId } : {}),
           name,
           phone,
           email,
@@ -840,7 +771,7 @@ export const createSchoolAccount = onCall(
           email,
           active: true,
           userId: authUser.uid,
-          schoolId,
+          ...(locationId ? { locationId } : {}),
           assignedVehicleId: firstString(data.assignedVehicleId),
           workingDays: Array.isArray(data.workingDays) ? data.workingDays : [],
           workingHours: firstString(data.workingHours),

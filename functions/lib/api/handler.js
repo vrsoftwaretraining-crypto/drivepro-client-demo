@@ -47,13 +47,23 @@ async function database() {
 async function getDatabaseProvider() { return database(); }
 async function authenticate(req) {
     const raw = String(req.headers.authorization || '');
-    if (!raw.startsWith('Bearer '))
+    if (!raw.startsWith('Bearer ')) {
         throw Object.assign(new Error('Bearer token required'), { status: 401 });
-    const adapter = config_1.providerConfig.auth() === 'jwt' ? new auth_provider_1.Hs256JwtAuthProvider() : new auth_provider_1.FirebaseTokenAuthProvider();
+    }
+    const adapter = config_1.providerConfig.auth() === 'jwt'
+        ? new auth_provider_1.Hs256JwtAuthProvider()
+        : new auth_provider_1.FirebaseTokenAuthProvider();
     try {
         return await adapter.verify(raw.slice(7));
     }
-    catch {
+    catch (error) {
+        const authError = error;
+        // Log verification failure without exposing the Bearer token.
+        console.error('[DrivePro Auth] Token verification failed', {
+            code: authError?.code ?? 'UNKNOWN',
+            name: authError?.name ?? 'Error',
+            message: authError?.message ?? 'No error message',
+        });
         throw Object.assign(new Error('Invalid or expired authentication token'), { status: 401 });
     }
 }
@@ -187,8 +197,13 @@ async function apiHandler(req, res) {
             const health = await (await database()).health();
             res.status(200).json({ ...health, ok: true });
         }
-        catch {
-            res.status(503).json({ ok: false, provider: config_1.providerConfig.database() });
+        catch (error) {
+            console.error('[DrivePro Health] Failed:', error);
+            res.status(503).json({
+                ok: false,
+                provider: config_1.providerConfig.database(),
+                error: error instanceof Error ? error.message : 'Health check failed',
+            });
         }
         return;
     }
@@ -224,8 +239,12 @@ async function apiHandler(req, res) {
                 occupied: [...legacyOccupied.map(x => ({ ...x.data, id: x.id, confirmed: confirmed.has(String(x.data.bookingRequestId || '')) })),
                     ...scheduleSlots.filter(x => x.data.status === 'booked').map(x => ({ ...x.data, id: x.id, source: 'schedule', confirmed: true }))] });
         }
-        catch {
-            res.status(503).json({ error: 'Public catalogue unavailable' });
+        catch (error) {
+            console.error('[DrivePro Public Catalog] Failed:', error);
+            res.status(503).json({
+                error: 'Public catalogue unavailable',
+                details: error instanceof Error ? error.message : 'Unknown error',
+            });
         }
         return;
     }
@@ -246,15 +265,10 @@ async function apiHandler(req, res) {
             payload.phone = ukPhone;
             const store = await database();
             const publicSchool = await store.get('public_info', 'school');
-            const publicSchoolId = process.env.PUBLIC_SCHOOL_ID || String(publicSchool?.schoolId || '');
-            if (!publicSchoolId) {
-                res.status(503).json({ error: 'Public school configuration is incomplete' });
-                return;
-            }
             const instructorId = String(payload.instructorId || '');
             const instructor = instructorId ? (await store.get('instructors', instructorId) || await store.get('public_instructors', instructorId)) : null;
             const locationId = String(instructor?.locationId || publicSchool?.locationId || '');
-            const id = await store.create('booking_requests', { ...payload, schoolId: publicSchoolId, ...(locationId ? { locationId } : {}), status: 'pending_admin_contact', paymentStatus: 'unpaid', createdAt: new Date().toISOString() });
+            const id = await store.create('booking_requests', { ...payload, ...(locationId ? { locationId } : {}), status: 'pending_admin_contact', paymentStatus: 'unpaid', createdAt: new Date().toISOString() });
             res.status(201).json({ id, status: 'pending' });
         }
         catch {
@@ -265,13 +279,15 @@ async function apiHandler(req, res) {
     if (req.method === 'GET' && req.path === '/v1/public/success-stories') {
         try {
             const store = await database();
-            const publicSchool = await store.get('public_info', 'school');
-            const schoolId = process.env.PUBLIC_SCHOOL_ID || String(publicSchool?.schoolId || '');
-            const rows = await store.list('success_stories', { schoolId: schoolId || undefined, activeOnly: true, sortBy: 'createdAt', sortDirection: 'desc', limit: 6 });
+            const rows = await store.list('success_stories', { activeOnly: true, sortBy: 'createdAt', sortDirection: 'desc', limit: 6 });
             res.status(200).json({ data: rows.map(row => ({ ...row.data, id: row.id })) });
         }
-        catch {
-            res.status(503).json({ error: 'Success stories are temporarily unavailable' });
+        catch (error) {
+            console.error('[DrivePro Success Stories] Failed:', error);
+            res.status(503).json({
+                error: 'Success stories are temporarily unavailable',
+                details: error instanceof Error ? error.message : 'Unknown error',
+            });
         }
         return;
     }
@@ -283,10 +299,8 @@ async function apiHandler(req, res) {
                 return;
             }
             const store = await database();
-            const publicSchool = await store.get('public_info', 'school');
-            const schoolId = process.env.PUBLIC_SCHOOL_ID || String(publicSchool?.schoolId || '');
             const indexed = identifier.includes('@') ? await store.get('login_index', identifier) : null;
-            const rows = indexed ? [] : await store.list('login_index', { schoolId: schoolId || undefined, limit: 500 });
+            const rows = indexed ? [] : await store.list('login_index', { limit: 500 });
             const match = indexed || rows.find(row => String(row.data.username || '').toLowerCase() === identifier || String(row.data.email || '').toLowerCase() === identifier)?.data;
             if (!match) {
                 res.status(404).json({ error: 'No recovery questions are available for this account' });
@@ -348,13 +362,7 @@ async function apiHandler(req, res) {
                 return;
             }
             const store = await database();
-            const publicSchool = await store.get('public_info', 'school');
-            const schoolId = process.env.PUBLIC_SCHOOL_ID || String(publicSchool?.schoolId || '');
-            if (!schoolId) {
-                res.status(503).json({ error: 'Public school configuration is incomplete' });
-                return;
-            }
-            const rows = await store.list('login_index', { schoolId, limit: 500 });
+            const rows = await store.list('login_index', { limit: 500 });
             const match = rows.find(row => String(row.data.username || '').toLowerCase() === identifier || String(row.data.email || '').toLowerCase() === identifier);
             if (!match || !String(match.data.email || '').includes('@')) {
                 res.status(404).json({ error: 'Account was not found' });
@@ -378,13 +386,7 @@ async function apiHandler(req, res) {
                 return;
             }
             const store = await database();
-            const publicSchool = await store.get('public_info', 'school');
-            const publicSchoolId = process.env.PUBLIC_SCHOOL_ID || String(publicSchool?.schoolId || '');
-            if (!publicSchoolId) {
-                res.status(503).json({ error: 'Public school configuration is incomplete' });
-                return;
-            }
-            const id = await store.create('call_enquiries', { schoolId: publicSchoolId, source: 'web_enquiry', callerName: name,
+            const id = await store.create('call_enquiries', { source: 'web_enquiry', callerName: name,
                 phoneNumber: phone, message, instructorId: String(payload.instructorId || ''), instructorName: String(payload.instructorName || ''),
                 slotLabel: String(payload.slotLabel || ''), callStatus: 'web enquiry', smsStatus: 'not applicable', followUpStatus: 'pending', receivedAt: new Date().toISOString() });
             res.status(201).json({ id, status: 'received' });
@@ -396,54 +398,6 @@ async function apiHandler(req, res) {
     }
     try {
         const principal = await authenticate(req);
-        // One-time initialization for the single-school Admin account.
-        // This route runs before school-scoped routes because the Admin token
-        // may not contain schoolId yet.
-        if (req.method === 'POST' && req.path === '/v1/admin/initialize-school-id') {
-            if (config_1.providerConfig.auth() !== 'firebase' || principal.role !== 'admin') {
-                res.status(403).json({ error: 'Firebase school admin account required' });
-                return;
-            }
-            const schoolId = 'mentor-driving-london';
-            const store = await database();
-            const adminProfile = await store.get('users', principal.uid);
-            if (!adminProfile || adminProfile.active === false ||
-                !['admin', 'location_admin'].includes(String(adminProfile.role || ''))) {
-                res.status(403).json({ error: 'Active admin profile required' });
-                return;
-            }
-            const publicSchool = await store.get('public_info', 'school');
-            if (String(publicSchool?.schoolId || '') !== schoolId) {
-                res.status(409).json({ error: 'Public school configuration does not match the target school ID' });
-                return;
-            }
-            const currentSchoolId = String(adminProfile.schoolId || adminProfile.school_id || '');
-            if (currentSchoolId && currentSchoolId !== schoolId) {
-                res.status(409).json({ error: 'Admin profile already belongs to a different school' });
-                return;
-            }
-            const authUser = await (0, auth_1.getAuth)().getUser(principal.uid);
-            const existingClaims = authUser.customClaims || {};
-            if (existingClaims.role && !['admin', 'location_admin'].includes(String(existingClaims.role))) {
-                res.status(403).json({ error: 'Firebase account role is not admin' });
-                return;
-            }
-            await (0, auth_1.getAuth)().setCustomUserClaims(principal.uid, {
-                ...existingClaims,
-                role: 'admin',
-                schoolId,
-            });
-            await store.update('users', principal.uid, {
-                schoolId,
-                updatedAt: new Date().toISOString(),
-            });
-            res.status(200).json({
-                success: true,
-                message: 'Admin school ID initialized. Sign out and sign in again.',
-                schoolId,
-            });
-            return;
-        }
         if (req.method === 'POST' && req.path === '/v1/storage/upload-image') {
             const purpose = String(req.headers['x-image-purpose'] || '');
             const allowedPurposes = ['student-profile', 'instructor-profile', 'vehicle-image', 'success-story', 'school-logo', 'school-banner'];
@@ -487,7 +441,7 @@ async function apiHandler(req, res) {
                 res.status(400).json({ error: 'The selected file is not a valid supported image' });
                 return;
             }
-            const objectPath = `drivepro/${principal.schoolId || 'school'}/${principal.uid}/${purpose}/${(0, node_crypto_1.randomUUID)()}.webp`;
+            const objectPath = `drivepro/${principal.uid}/${purpose}/${(0, node_crypto_1.randomUUID)()}.webp`;
             let imageUrl = '';
             if (config_1.providerConfig.storage() === 's3') {
                 const mediaBase = (process.env.MEDIA_BASE_URL || '').replace(/\/$/, '');
@@ -577,7 +531,7 @@ async function apiHandler(req, res) {
         }
         if (req.method === 'POST' && req.path === '/v1/storage/download-url') {
             const objectPath = String(req.body?.objectPath || '');
-            const allowedPrefix = `drivepro/${principal.schoolId}/${principal.uid}/`;
+            const allowedPrefix = `drivepro/${principal.uid}/`;
             if (!objectPath.startsWith(allowedPrefix) || objectPath.includes('..')) {
                 res.status(403).json({ error: 'Storage object is outside your account scope' });
                 return;
@@ -649,7 +603,7 @@ async function apiHandler(req, res) {
                 return;
             }
             const extension = String(req.body?.extension || 'jpg').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'bin';
-            const objectPath = `drivepro/${principal.schoolId || 'school'}/${principal.uid}/${purpose}/${(0, node_crypto_1.randomUUID)()}.${extension}`;
+            const objectPath = `drivepro/${principal.uid}/${purpose}/${(0, node_crypto_1.randomUUID)()}.${extension}`;
             const contentType = String(req.body?.contentType || 'application/octet-stream').slice(0, 100);
             if (config_1.providerConfig.storage() === 'cloudinary') {
                 const cloudName = process.env.CLOUDINARY_CLOUD_NAME || '';
@@ -691,7 +645,7 @@ async function apiHandler(req, res) {
                 return;
             }
             const payload = safePayload(req.body);
-            const recoveryData = { ...payload, uid, schoolId: principal.schoolId, updatedAt: new Date().toISOString() };
+            const recoveryData = { ...payload, uid, updatedAt: new Date().toISOString() };
             if (await store.get('recovery', uid))
                 await store.update('recovery', uid, recoveryData);
             else
@@ -701,7 +655,7 @@ async function apiHandler(req, res) {
             const email = String(profile?.email || '').toLowerCase();
             if (email) {
                 const index = await store.get('login_index', email);
-                const indexData = { schoolId: principal.schoolId, email, uid, username: String(profile?.username || email.split('@')[0]).toLowerCase() };
+                const indexData = { email, uid, username: String(profile?.username || email.split('@')[0]).toLowerCase() };
                 if (index)
                     await store.update('login_index', email, indexData);
                 else
@@ -712,7 +666,7 @@ async function apiHandler(req, res) {
         }
         if (req.path === '/v1/me' && req.method === 'GET') {
             const profile = await store.get('users', principal.uid);
-            if (!profile || profile.schoolId !== principal.schoolId || profile.active === false) {
+            if (!profile || profile.active === false) {
                 res.status(404).json({ error: 'Account profile is unavailable or disabled' });
                 return;
             }
@@ -721,7 +675,7 @@ async function apiHandler(req, res) {
         }
         if (req.path === '/v1/me/profile' && req.method === 'PATCH') {
             const account = await store.get('users', principal.uid);
-            if (!account || account.schoolId !== principal.schoolId || account.active === false) {
+            if (!account || account.active === false) {
                 res.status(404).json({ error: 'Account profile is unavailable or disabled' });
                 return;
             }
@@ -759,7 +713,7 @@ async function apiHandler(req, res) {
             const collection = principal.role === 'student' ? 'students' : principal.role === 'instructor' ? 'instructors' : '';
             if (collection) {
                 const member = await store.get(collection, principal.uid);
-                if (member && member.schoolId === principal.schoolId)
+                if (member)
                     await store.update(collection, principal.uid, patch);
             }
             if (principal.role === 'instructor' && ('name' in patch || 'photoUrl' in patch)) {
@@ -786,7 +740,7 @@ async function apiHandler(req, res) {
                 return;
             }
             const location = await store.get('locations', principal.locationId);
-            if (!location || location.schoolId !== principal.schoolId) {
+            if (!location) {
                 res.status(404).json({ error: 'Assigned location not found' });
                 return;
             }
@@ -794,8 +748,8 @@ async function apiHandler(req, res) {
             return;
         }
         if (req.path === '/v1/admin/reset-password' && req.method === 'POST') {
-            if (principal.role !== 'admin' || !principal.schoolId) {
-                res.status(403).json({ error: 'School admin role required' });
+            if (principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
                 return;
             }
             const uid = String(req.body?.uid || '');
@@ -805,7 +759,7 @@ async function apiHandler(req, res) {
                 return;
             }
             const user = await store.get('users', uid);
-            if (!user || user.schoolId !== principal.schoolId || (principal.locationId && user.locationId !== principal.locationId)) {
+            if (!user || (principal.locationId && user.locationId !== principal.locationId)) {
                 res.status(404).json({ error: 'Account not found' });
                 return;
             }
@@ -816,14 +770,14 @@ async function apiHandler(req, res) {
         }
         const deleteMemberMatch = req.path.match(/^\/v1\/admin\/(members|login-accounts)\/([^/]+)$/);
         if (deleteMemberMatch && req.method === 'DELETE') {
-            if (principal.role !== 'admin' || !principal.schoolId) {
-                res.status(403).json({ error: 'School admin role required' });
+            if (principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
                 return;
             }
             const kind = deleteMemberMatch[1];
             const uid = decodeURIComponent(deleteMemberMatch[2]);
             const user = await store.get('users', uid);
-            if (!user || user.schoolId !== principal.schoolId || (principal.locationId && user.locationId !== principal.locationId)) {
+            if (!user || (principal.locationId && user.locationId !== principal.locationId)) {
                 res.status(404).json({ error: 'Account not found' });
                 return;
             }
@@ -848,13 +802,13 @@ async function apiHandler(req, res) {
             return;
         }
         if (req.path === '/v1/school_settings/security' && req.method === 'PATCH') {
-            if (principal.role !== 'admin' || !principal.schoolId) {
-                res.status(403).json({ error: 'School admin role required' });
+            if (principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
                 return;
             }
             const payload = safePayload(req.body);
             const existing = await store.get('school_settings', 'security');
-            const values = { ...payload, schoolId: principal.schoolId, updatedAt: new Date().toISOString() };
+            const values = { ...payload, updatedAt: new Date().toISOString() };
             if (existing)
                 await store.update('school_settings', 'security', values);
             else
@@ -863,8 +817,8 @@ async function apiHandler(req, res) {
             return;
         }
         if (req.path === '/v1/admin/accounts' && req.method === 'POST') {
-            if (principal.role !== 'admin' || !principal.schoolId) {
-                res.status(403).json({ error: 'School admin role required' });
+            if (principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
                 return;
             }
             const payload = { ...((req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {}) };
@@ -900,16 +854,16 @@ async function apiHandler(req, res) {
             }
             const uid = created.uid;
             const effectiveRole = role === 'location_admin' ? 'admin' : role;
-            await (0, auth_1.getAuth)().setCustomUserClaims(uid, { role: effectiveRole, schoolId: principal.schoolId, ...(role === 'location_admin' || locationId ? { locationId } : {}) });
+            await (0, auth_1.getAuth)().setCustomUserClaims(uid, { role: effectiveRole, ...(role === 'location_admin' || locationId ? { locationId } : {}) });
             const extra = payload.extra && typeof payload.extra === 'object' ? payload.extra : {};
             const booking = payload.bookingRequest && typeof payload.bookingRequest === 'object' ? payload.bookingRequest : {};
-            await store.create('users', { schoolId: principal.schoolId, uid, name, email, username: email, phone: normalizedPhone, role, locationId,
+            await store.create('users', { uid, name, email, username: email, phone: normalizedPhone, role, locationId,
                 active: role !== 'student' || payload.activate === true, paymentStatus: role === 'student' ? (payload.activate === true ? 'paid' : 'pending') : 'not_required',
                 mustChangePassword: true, securityQuestionsSet: false, createdAt: new Date().toISOString() }, uid);
-            await store.create('login_index', { schoolId: principal.schoolId, email, uid, username: email.split('@')[0] }, email);
+            await store.create('login_index', { email, uid, username: email.split('@')[0] }, email);
             if (role === 'student') {
                 const requestId = String(payload.bookingRequestId || '');
-                const profile = { schoolId: principal.schoolId, userId: uid, studentUserId: uid, name, email, phone: normalizedPhone,
+                const profile = { userId: uid, studentUserId: uid, name, email, phone: normalizedPhone,
                     course: String(extra.course || booking.course || ''), totalFee: Number(extra.totalFee || 0), paidFee: 0,
                     active: payload.activate === true, locationId, createdAt: new Date().toISOString() };
                 await store.create('students', profile, uid);
@@ -918,7 +872,7 @@ async function apiHandler(req, res) {
                     await store.update('booking_requests', requestId, { studentUserId: uid, status: 'registration_created_pending_payment', updatedAt: new Date().toISOString() });
             }
             else if (role === 'instructor') {
-                await store.create('instructors', { schoolId: principal.schoolId, locationId, name, email, phone: normalizedPhone, ...extra, active: true, createdAt: new Date().toISOString() }, uid);
+                await store.create('instructors', { locationId, name, email, phone: normalizedPhone, ...extra, active: true, createdAt: new Date().toISOString() }, uid);
                 const { photoUrl, bio, experienceYears, studentsTrained, achievements, assignedVehicleId, workingDays, workingHours, active } = extra;
                 await store.create('public_instructors', { name, photoUrl: photoUrl || '', bio: bio || '', experienceYears: experienceYears || 0, studentsTrained: studentsTrained || 0, achievements: achievements || '', assignedVehicleId: assignedVehicleId || '', workingDays: workingDays || [], workingHours: workingHours || '', active: active !== false, locationId }, uid);
                 await deliverEventNotification(store, `instructor_registered_${uid}`, 'instructor_registration', [{ email, phone: normalizedPhone }], 'Instructor registration confirmed', `Hello ${name}, your instructor registration is complete.`);
@@ -928,8 +882,8 @@ async function apiHandler(req, res) {
         }
         const publicBookingConfirm = req.path.match(/^\/v1\/admin\/booking-requests\/([^/]+)\/confirm$/);
         if (publicBookingConfirm && req.method === 'POST') {
-            if (principal.role !== 'admin' || !principal.schoolId) {
-                res.status(403).json({ error: 'School admin role required' });
+            if (principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
                 return;
             }
             const requestId = decodeURIComponent(publicBookingConfirm[1]);
@@ -944,7 +898,7 @@ async function apiHandler(req, res) {
                 return;
             }
             const request = await store.get('booking_requests', requestId);
-            if (!request || request.schoolId !== principal.schoolId || (principal.locationId && request.locationId !== principal.locationId)) {
+            if (!request || (principal.locationId && request.locationId !== principal.locationId)) {
                 res.status(404).json({ error: 'Booking request not found' });
                 return;
             }
@@ -958,7 +912,7 @@ async function apiHandler(req, res) {
                 return;
             }
             const student = await store.get('students', studentUid);
-            if (!student || student.schoolId !== principal.schoolId) {
+            if (!student || (principal.locationId && student.locationId !== principal.locationId)) {
                 res.status(404).json({ error: 'Student profile not found' });
                 return;
             }
@@ -966,7 +920,7 @@ async function apiHandler(req, res) {
                 res.status(409).json({ error: 'Payment exceeds the student pending balance' });
                 return;
             }
-            const lockIds = [`${principal.schoolId}__instructor__${instructorId}`, `${principal.schoolId}__vehicle__${vehicleId}`].sort();
+            const lockIds = [`global__instructor__${instructorId}`, `global__vehicle__${vehicleId}`].sort();
             const acquired = [];
             try {
                 for (const lockId of lockIds) {
@@ -980,7 +934,7 @@ async function apiHandler(req, res) {
                         await store.remove('schedule_locks', lockId);
                     }
                     try {
-                        await store.create('schedule_locks', { schoolId: principal.schoolId, createdAt: new Date().toISOString() }, lockId);
+                        await store.create('schedule_locks', { createdAt: new Date().toISOString() }, lockId);
                     }
                     catch {
                         res.status(409).json({ error: 'Instructor or vehicle schedule is being updated. Retry shortly.' });
@@ -989,7 +943,7 @@ async function apiHandler(req, res) {
                     acquired.push(lockId);
                 }
                 const endAt = new Date(startAt.getTime() + minutes * 60000);
-                const [bookedRows, scheduledRows] = await Promise.all([store.list('booking_slots', { schoolId: principal.schoolId, limit: 500 }), store.list('schedule_slots', { schoolId: principal.schoolId, limit: 500 })]);
+                const [bookedRows, scheduledRows] = await Promise.all([store.list('booking_slots', { limit: 500 }), store.list('schedule_slots', { limit: 500 })]);
                 for (const row of [...bookedRows, ...scheduledRows]) {
                     const d = row.data;
                     if (d.status !== 'booked')
@@ -1006,14 +960,14 @@ async function apiHandler(req, res) {
                 const stamp = startAt.getTime();
                 const slotId = `${instructorId}_${stamp}`;
                 const vehicleSlotId = `v_${vehicleId}_${stamp}`;
-                const booked = { schoolId: principal.schoolId, ...(principal.locationId ? { locationId: principal.locationId } : {}), instructorId, vehicleId, startAt: startAt.toISOString(), durationMinutes: minutes, status: 'booked', bookingRequestId: requestId, studentUserId: studentUid };
+                const booked = { ...(principal.locationId ? { locationId: principal.locationId } : {}), instructorId, vehicleId, startAt: startAt.toISOString(), durationMinutes: minutes, status: 'booked', bookingRequestId: requestId, studentUserId: studentUid };
                 await store.create('booking_slots', { ...booked, kind: 'instructor' }, slotId);
                 await store.create('booking_slots', { ...booked, kind: 'vehicle' }, vehicleSlotId);
-                const paymentId = await store.recordPayment({ schoolId: principal.schoolId, studentId: studentUid, amount, payment: { studentUserId: studentUid, studentName: String(request.name || student.name || ''), locationId: String(student.locationId || principal.locationId || ''), amount, currency: 'GBP', method: String(payload.method || 'manual'), reference: String(payload.reference || ''), status: 'paid', paidAt: new Date().toISOString() } });
+                const paymentId = await store.recordPayment({ studentId: studentUid, amount, payment: { studentUserId: studentUid, studentName: String(request.name || student.name || ''), locationId: String(student.locationId || principal.locationId || ''), amount, currency: 'GBP', method: String(payload.method || 'manual'), reference: String(payload.reference || ''), status: 'paid', paidAt: new Date().toISOString() } });
                 await store.update('students', studentUid, { active: true, assignedInstructorId: instructorId, assignedInstructorName: String(payload.instructorName || ''), assignedVehicleId: vehicleId, assignedVehicleRegistration: String(payload.vehicleRegistration || ''), updatedAt: new Date().toISOString() });
                 await store.update('users', studentUid, { active: true, paymentStatus: 'paid', updatedAt: new Date().toISOString() });
                 await store.update('booking_requests', requestId, { status: 'confirmed', paymentStatus: 'paid', paidAmount: amount, instructorId, instructorName: String(payload.instructorName || ''), vehicleId, vehicleRegistration: String(payload.vehicleRegistration || ''), slotId, vehicleSlotId, startAt: startAt.toISOString(), durationMinutes: minutes, paymentConfirmedBy: principal.uid, paymentConfirmedAt: new Date().toISOString(), confirmedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-                const lessonId = await store.create('lessons', { schoolId: principal.schoolId, studentId: studentUid, studentUserId: studentUid, studentName: String(request.name || student.name || ''), instructorId, instructorUserId: instructorId, instructorName: String(payload.instructorName || ''), vehicleId, vehicleRegistration: String(payload.vehicleRegistration || ''), startAt: startAt.toISOString(), durationMinutes: minutes, notes: 'Initial lesson created from confirmed booking.', locationId: String(student.locationId || principal.locationId || ''), status: 'scheduled' });
+                const lessonId = await store.create('lessons', { studentId: studentUid, studentUserId: studentUid, studentName: String(request.name || student.name || ''), instructorId, instructorUserId: instructorId, instructorName: String(payload.instructorName || ''), vehicleId, vehicleRegistration: String(payload.vehicleRegistration || ''), startAt: startAt.toISOString(), durationMinutes: minutes, notes: 'Initial lesson created from confirmed booking.', locationId: String(student.locationId || principal.locationId || ''), status: 'scheduled' });
                 const updatedStudent = await store.get('students', studentUid);
                 const remainingBalance = Math.max(0, Number(updatedStudent?.totalFee || 0) - Number(updatedStudent?.paidFee || 0));
                 await deliverEventNotification(store, `payment_received_${paymentId}`, 'payment_received', [{ email: String(student.email || request.email || ''), phone: String(student.phone || request.phone || '') }], 'DrivePro payment receipt', `Payment received: £${amount.toFixed(2)}. Remaining course balance: £${remainingBalance.toFixed(2)}.`, { paymentId, studentId: studentUid, amount, remainingBalance, currency: 'GBP' });
@@ -1031,8 +985,8 @@ async function apiHandler(req, res) {
             }
         }
         if (req.path === '/v1/payments/record' && req.method === 'POST') {
-            if (principal.role !== 'admin' || !principal.schoolId) {
-                res.status(403).json({ error: 'School admin role required' });
+            if (principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
                 return;
             }
             const payload = safePayload(req.body);
@@ -1043,11 +997,11 @@ async function apiHandler(req, res) {
                 return;
             }
             const student = await store.get('students', studentId);
-            if (!student || student.schoolId !== principal.schoolId || (principal.locationId && student.locationId !== principal.locationId)) {
+            if (!student || (principal.locationId && student.locationId !== principal.locationId)) {
                 res.status(404).json({ error: 'Student not found' });
                 return;
             }
-            const paymentId = await store.recordPayment({ schoolId: principal.schoolId, studentId, amount, payment: {
+            const paymentId = await store.recordPayment({ studentId, amount, payment: {
                     studentName: String(payload.studentName || student.name || ''), studentUserId: studentId, amount, currency: 'GBP', method: String(payload.method || 'cash'),
                     receiptNo: String(payload.receiptNo || ''), notes: String(payload.notes || ''), paidAt: new Date().toISOString(),
                     status: 'paid', locationId: String(student.locationId || '')
@@ -1063,7 +1017,7 @@ async function apiHandler(req, res) {
             return;
         }
         // Provider-neutral scheduling commands. All client schedule mutations use this API
-        // when API mode is enabled; records are always scoped to the authenticated school.
+        // when API mode is enabled; location-admin records remain location-scoped.
         if (req.path.startsWith('/v1/scheduling/') && req.path !== '/v1/scheduling/create-slot' && req.method === 'POST') {
             const action = req.path.split('/').pop() || '';
             if (action === 'book' ? !['admin', 'student'].includes(principal.role) : action === 'complete-slot' ? !['admin', 'instructor'].includes(principal.role) : principal.role !== 'admin') {
@@ -1075,7 +1029,7 @@ async function apiHandler(req, res) {
             let lockSlotId = String(payload.slotId || '');
             if (action === 'confirm-booking' || action === 'cancel-booking') {
                 const bookingForLock = await store.get('slot_bookings', String(payload.bookingId || ''));
-                if (!bookingForLock || bookingForLock.schoolId !== principal.schoolId) {
+                if (!bookingForLock || (principal.locationId && bookingForLock.locationId !== principal.locationId)) {
                     res.status(404).json({ error: 'Booking not found' });
                     return;
                 }
@@ -1085,7 +1039,7 @@ async function apiHandler(req, res) {
                 res.status(400).json({ error: 'slotId or bookingId is required' });
                 return;
             }
-            const lockId = `${principal.schoolId}__${lockSlotId}`;
+            const lockId = `global__${lockSlotId}`;
             const priorLock = await store.get('schedule_locks', lockId);
             if (priorLock) {
                 const lockTime = new Date(String(priorLock.createdAt || '')).getTime();
@@ -1096,29 +1050,29 @@ async function apiHandler(req, res) {
                 await store.remove('schedule_locks', lockId);
             }
             try {
-                await store.create('schedule_locks', { schoolId: principal.schoolId, slotId: lockSlotId, createdAt: now }, lockId);
+                await store.create('schedule_locks', { slotId: lockSlotId, createdAt: now }, lockId);
             }
             catch {
                 res.status(409).json({ error: 'This slot is being updated by another request. Please retry.' });
                 return;
             }
             try {
-                const getSchoolRecord = async (collection, id) => {
+                const getScopedRecord = async (collection, id) => {
                     const record = await store.get(collection, id);
-                    if (!record || record.schoolId !== principal.schoolId || (principal.locationId && record.locationId !== principal.locationId))
+                    if (!record || (principal.locationId && record.locationId !== principal.locationId))
                         throw Object.assign(new Error('Record not found'), { status: 404 });
                     return record;
                 };
                 if (action === 'book') {
                     const slotId = String(payload.slotId || '');
-                    const slot = await getSchoolRecord('schedule_slots', slotId);
+                    const slot = await getScopedRecord('schedule_slots', slotId);
                     const start = new Date(String(slot.startAt || ''));
                     if (slot.status !== 'available' || !Number.isFinite(start.getTime()) || start <= new Date()) {
                         res.status(409).json({ error: 'This slot is no longer available' });
                         return;
                     }
                     const bookingId = (0, node_crypto_1.randomUUID)();
-                    await store.create('slot_bookings', { ...payload, schoolId: principal.schoolId, slotId,
+                    await store.create('slot_bookings', { ...payload, slotId,
                         startAt: start.toISOString(), durationMinutes: Number(slot.durationMinutes || 60), location: slot.location || '',
                         vehicleName: slot.vehicleName || '', instructorId: slot.instructorId || '', instructorName: slot.instructorName || '',
                         courseName: slot.courseName || '', locationId: slot.locationId || '', status: 'pending', createdAt: now }, bookingId);
@@ -1127,13 +1081,13 @@ async function apiHandler(req, res) {
                 }
                 if (action === 'confirm-booking') {
                     const bookingId = String(payload.bookingId || '');
-                    const booking = await getSchoolRecord('slot_bookings', bookingId);
+                    const booking = await getScopedRecord('slot_bookings', bookingId);
                     if (booking.status !== 'pending') {
                         res.status(409).json({ error: 'Only pending bookings can be confirmed' });
                         return;
                     }
                     const slotId = String(booking.slotId || '');
-                    const slot = await getSchoolRecord('schedule_slots', slotId);
+                    const slot = await getScopedRecord('schedule_slots', slotId);
                     const start = new Date(String(slot.startAt || ''));
                     if (slot.status !== 'available' || !Number.isFinite(start.getTime()) || start <= new Date()) {
                         res.status(409).json({ error: 'Slot is no longer available' });
@@ -1142,7 +1096,7 @@ async function apiHandler(req, res) {
                     let lessonId = '';
                     if (String(booking.studentId || '')) {
                         lessonId = (0, node_crypto_1.randomUUID)();
-                        await store.create('lessons', { schoolId: principal.schoolId, studentId: booking.studentId, studentName: booking.name || '',
+                        await store.create('lessons', { studentId: booking.studentId, studentName: booking.name || '',
                             studentUserId: booking.studentUserId || '', instructorId: booking.instructorId || '', instructorName: booking.instructorName || '',
                             instructorUserId: booking.instructorId || '', vehicleId: slot.vehicleId || '', vehicleRegistration: booking.vehicleName || '',
                             startAt: start.toISOString(), durationMinutes: Number(booking.durationMinutes || 60), notes: `Booked slot at ${String(booking.location || '')}`,
@@ -1155,9 +1109,9 @@ async function apiHandler(req, res) {
                 }
                 if (action === 'cancel-booking') {
                     const bookingId = String(payload.bookingId || '');
-                    const booking = await getSchoolRecord('slot_bookings', bookingId);
+                    const booking = await getScopedRecord('slot_bookings', bookingId);
                     const slotId = String(booking.slotId || '');
-                    const slot = await getSchoolRecord('schedule_slots', slotId);
+                    const slot = await getScopedRecord('schedule_slots', slotId);
                     const reopen = payload.reopen === true && new Date(String(slot.startAt || '')) > new Date();
                     await store.update('slot_bookings', bookingId, { status: 'cancelled', cancelReason: 'Cancelled by the school', updatedAt: now });
                     if (String(slot.bookingId || '') === bookingId)
@@ -1169,7 +1123,7 @@ async function apiHandler(req, res) {
                 }
                 if (action === 'cancel-slot' || action === 'complete-slot') {
                     const slotId = String(payload.slotId || '');
-                    const slot = await getSchoolRecord('schedule_slots', slotId);
+                    const slot = await getScopedRecord('schedule_slots', slotId);
                     if (action === 'complete-slot' && principal.role === 'instructor' && String(slot.instructorUserId || slot.instructorId || '') !== principal.uid) {
                         res.status(403).json({ error: 'You can only complete your own slots' });
                         return;
@@ -1178,7 +1132,7 @@ async function apiHandler(req, res) {
                     const booking = bookingId ? await store.get('slot_bookings', bookingId) : null;
                     const status = action === 'cancel-slot' ? 'cancelled' : 'completed';
                     await store.update('schedule_slots', slotId, { status, updatedAt: now });
-                    if (booking && booking.schoolId === principal.schoolId) {
+                    if (booking) {
                         await store.update('slot_bookings', bookingId, action === 'cancel-slot' ? { status: 'cancelled', cancelReason: 'Slot cancelled by the school', updatedAt: now } : { updatedAt: now });
                         if (booking.lessonId)
                             await store.update('lessons', String(booking.lessonId), { status, updatedAt: now });
@@ -1194,8 +1148,8 @@ async function apiHandler(req, res) {
             }
         }
         if (req.path === '/v1/scheduling/create-slot' && req.method === 'POST') {
-            if (principal.role !== 'admin' || !principal.schoolId) {
-                res.status(403).json({ error: 'School admin role required' });
+            if (principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
                 return;
             }
             const payload = safePayload(req.body);
@@ -1207,7 +1161,7 @@ async function apiHandler(req, res) {
                 res.status(400).json({ error: 'A future start time, instructor and vehicle are required' });
                 return;
             }
-            const lockIds = [`${principal.schoolId}__instructor__${instructorId}`, `${principal.schoolId}__vehicle__${vehicleId}`].sort();
+            const lockIds = [`global__instructor__${instructorId}`, `global__vehicle__${vehicleId}`].sort();
             const acquired = [];
             try {
                 for (const lockId of lockIds) {
@@ -1221,7 +1175,7 @@ async function apiHandler(req, res) {
                         await store.remove('schedule_locks', lockId);
                     }
                     try {
-                        await store.create('schedule_locks', { schoolId: principal.schoolId, createdAt: new Date().toISOString() }, lockId);
+                        await store.create('schedule_locks', { createdAt: new Date().toISOString() }, lockId);
                     }
                     catch {
                         res.status(409).json({ error: 'Instructor or vehicle schedule is being updated. Retry shortly.' });
@@ -1229,7 +1183,7 @@ async function apiHandler(req, res) {
                     }
                     acquired.push(lockId);
                 }
-                const existingSlots = await store.list('schedule_slots', { schoolId: principal.schoolId, limit: 500 });
+                const existingSlots = await store.list('schedule_slots', { limit: 500 });
                 const endAt = new Date(startAt.getTime() + durationMinutes * 60000);
                 for (const row of existingSlots) {
                     const other = row.data;
@@ -1244,7 +1198,7 @@ async function apiHandler(req, res) {
                         return;
                     }
                 }
-                const id = await store.create('schedule_slots', { ...payload, schoolId: principal.schoolId, ...(principal.locationId ? { locationId: principal.locationId } : {}), startAt: startAt.toISOString(), durationMinutes,
+                const id = await store.create('schedule_slots', { ...payload, ...(principal.locationId ? { locationId: principal.locationId } : {}), startAt: startAt.toISOString(), durationMinutes,
                     status: 'available', bookingId: '', createdBy: principal.uid, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
                 res.status(201).json({ id });
                 return;
@@ -1254,11 +1208,11 @@ async function apiHandler(req, res) {
                     await store.remove('schedule_locks', lockId).catch(() => undefined);
             }
         }
-        // Provider-neutral, school-scoped backup. Snapshot rows are stored separately
+        // Provider-neutral, location-scoped backup. Snapshot rows are stored separately
         // to avoid Firestore's 1 MiB document limit; the same contract works on PostgreSQL.
         if (req.path === '/v1/backups' && req.method === 'POST') {
-            if (principal.role !== 'admin' || !principal.schoolId) {
-                res.status(403).json({ error: 'School admin role required' });
+            if (principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
                 return;
             }
             const backupId = (0, node_crypto_1.randomUUID)();
@@ -1266,7 +1220,7 @@ async function apiHandler(req, res) {
             const counts = {};
             let totalRecords = 0;
             const maxRecords = Math.min(Math.max(Number(process.env.BACKUP_MAX_RECORDS || 100000), 1), 500000);
-            const manifestBase = { schoolId: principal.schoolId, ...(principal.locationId ? { locationId: principal.locationId } : {}), backupId, createdAt: new Date().toISOString(),
+            const manifestBase = { ...(principal.locationId ? { locationId: principal.locationId } : {}), backupId, createdAt: new Date().toISOString(),
                 createdBy: principal.uid, databaseProvider: config_1.providerConfig.database(), counts, totalRecords,
                 status: 'running', includesBinaryAssets: false, formatVersion: 2 };
             await store.create('backup_manifests', manifestBase, backupId);
@@ -1275,14 +1229,14 @@ async function apiHandler(req, res) {
                     let offset = 0;
                     let collectionCount = 0;
                     while (true) {
-                        const rows = await store.list(name, { schoolId: principal.schoolId, locationId: principal.locationId || undefined, limit: 500, offset });
+                        const rows = await store.list(name, { locationId: principal.locationId || undefined, limit: 500, offset });
                         if (rows.length === 0)
                             break;
                         for (const row of rows) {
                             if (totalRecords >= maxRecords)
                                 throw Object.assign(new Error(`Backup exceeded BACKUP_MAX_RECORDS=${maxRecords}; increase the configured safety limit and retry.`), { status: 413 });
                             const recordId = `${backupId}__${name}__${row.id}`;
-                            await store.create('backup_records', { schoolId: principal.schoolId, ...(principal.locationId ? { locationId: principal.locationId } : {}), ownerId: backupId, backupId, sourceCollection: name, sourceId: row.id, payload: row.data }, recordId);
+                            await store.create('backup_records', { ...(principal.locationId ? { locationId: principal.locationId } : {}), ownerId: backupId, backupId, sourceCollection: name, sourceId: row.id, payload: row.data }, recordId);
                             collectionCount++;
                             totalRecords++;
                         }
@@ -1304,23 +1258,19 @@ async function apiHandler(req, res) {
             }
         }
         if (req.path === '/v1/backups' && req.method === 'GET') {
-            if (principal.role !== 'admin' || !principal.schoolId) {
-                res.status(403).json({ error: 'School admin role required' });
+            if (principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
                 return;
             }
-            const rows = await store.list('backup_manifests', { schoolId: principal.schoolId, limit: 50 });
+            const rows = await store.list('backup_manifests', { limit: 50 });
             res.status(200).json({ data: rows.map(r => ({ id: r.id, ...r.data })) });
             return;
         }
         const certificateDownloadMatch = req.path.match(/^\/v1\/certificates\/([^/]+)\/download$/);
         if (certificateDownloadMatch && req.method === 'GET') {
-            if (!principal.schoolId) {
-                res.status(403).json({ error: 'School context required' });
-                return;
-            }
             const certificateId = decodeURIComponent(certificateDownloadMatch[1]);
             const certificate = await store.get('certificates', certificateId);
-            if (!certificate || certificate.schoolId !== principal.schoolId) {
+            if (!certificate || (principal.role === 'admin' && principal.locationId && certificate.locationId !== principal.locationId)) {
                 res.status(404).json({ error: 'Certificate not found' });
                 return;
             }
@@ -1331,13 +1281,13 @@ async function apiHandler(req, res) {
                 }
                 const student = await store.get('students', String(certificate.studentId || ''));
                 const ownerUid = String(student?.userId || student?.studentUid || student?.uid || '');
-                if (!student || student.schoolId !== principal.schoolId || ownerUid !== principal.uid) {
+                if (!student || ownerUid !== principal.uid) {
                     res.status(403).json({ error: 'Certificate belongs to another student' });
                     return;
                 }
             }
             const objectPath = String(certificate.objectPath || '');
-            if (!objectPath.startsWith(`drivepro/${principal.schoolId}/`) || objectPath.includes('..')) {
+            if (!objectPath.startsWith('drivepro/') || objectPath.includes('..')) {
                 res.status(403).json({ error: 'Invalid private certificate path' });
                 return;
             }
@@ -1383,13 +1333,13 @@ async function apiHandler(req, res) {
         }
         const restoreMatch = req.path.match(/^\/v1\/backups\/([^/]+)\/restore$/);
         if (restoreMatch && req.method === 'POST') {
-            if (principal.role !== 'admin' || !principal.schoolId) {
-                res.status(403).json({ error: 'School admin role required' });
+            if (principal.role !== 'admin') {
+                res.status(403).json({ error: 'Admin role required' });
                 return;
             }
             const backupId = decodeURIComponent(restoreMatch[1]);
             const manifest = await store.get('backup_manifests', backupId);
-            if (!manifest || manifest.schoolId !== principal.schoolId || (principal.locationId && manifest.locationId !== principal.locationId)) {
+            if (!manifest || (principal.locationId && manifest.locationId !== principal.locationId)) {
                 res.status(404).json({ error: 'Backup not found for this school/location' });
                 return;
             }
@@ -1400,7 +1350,7 @@ async function apiHandler(req, res) {
             let restored = 0;
             let offset = 0;
             while (true) {
-                const saved = await store.list('backup_records', { schoolId: principal.schoolId, locationId: principal.locationId || undefined, ownerId: backupId, limit: 500, offset });
+                const saved = await store.list('backup_records', { locationId: principal.locationId || undefined, ownerId: backupId, limit: 500, offset });
                 if (!saved.length)
                     break;
                 for (const row of saved) {
@@ -1410,7 +1360,7 @@ async function apiHandler(req, res) {
                     if (!collections.has(collection) || ['backup_manifests', 'backup_records', 'notification_logs', 'users', 'login_index', 'recovery'].includes(collection) || !sourceId || !payload || typeof payload !== 'object')
                         continue;
                     const record = payload;
-                    if (record.schoolId !== principal.schoolId || (principal.locationId && record.locationId !== principal.locationId))
+                    if ((principal.locationId && record.locationId !== principal.locationId))
                         continue;
                     const existing = await store.get(collection, sourceId);
                     if (existing)
@@ -1443,20 +1393,20 @@ async function apiHandler(req, res) {
                 res.status(404).json({ error: 'Record not found' });
                 return;
             }
-            if (principal.role === 'admin' && principal.schoolId && record.schoolId !== principal.schoolId) {
-                res.status(403).json({ error: 'Record belongs to another school' });
+            if (principal.role === 'admin' && principal.locationId && record.locationId !== principal.locationId) {
+                res.status(403).json({ error: 'Record belongs to another location' });
                 return;
             }
             if (principal.role === 'instructor') {
                 const assigned = String(record.assignedInstructorId || record.instructorUid || '');
-                if (record.schoolId !== principal.schoolId || (collection === 'instructors' ? id !== principal.uid : assigned !== principal.uid)) {
+                if ((collection === 'instructors' ? id !== principal.uid : assigned !== principal.uid)) {
                     res.status(403).json({ error: 'Record is not assigned to this instructor' });
                     return;
                 }
             }
             else if (principal.role === 'student') {
                 const owner = String(record.userId || record.studentUid || record.studentId || record.ownerId || '');
-                if (owner !== principal.uid || record.schoolId !== principal.schoolId) {
+                if (owner !== principal.uid) {
                     res.status(403).json({ error: 'Record is outside your access scope' });
                     return;
                 }
@@ -1466,7 +1416,7 @@ async function apiHandler(req, res) {
         }
         if (req.method === 'GET') {
             const limit = Math.min(Math.max(Number(req.query.limit || 100), 1), 500);
-            const rows = await store.list(collection, { schoolId: principal.schoolId || undefined, locationId: principal.locationId || undefined, limit });
+            const rows = await store.list(collection, { locationId: principal.locationId || undefined, limit });
             if (principal.role === 'admin') {
                 res.status(200).json(rows);
                 return;
@@ -1488,7 +1438,6 @@ async function apiHandler(req, res) {
                     // Certificate.studentId stores the student document ID, not the
                     // authenticated user's UID. Resolve the student's own records first.
                     const studentRows = await store.list('students', {
-                        schoolId: principal.schoolId || undefined,
                         locationId: principal.locationId || undefined,
                         limit: 500
                     });
@@ -1496,7 +1445,7 @@ async function apiHandler(req, res) {
                         .filter(row => String(row.data.userId || row.data.studentUid || row.data.uid || '') === principal.uid)
                         .map(row => row.id));
                     const scopedCertificates = rows.filter(row => ownedStudentIds.has(String(row.data.studentId || '')) &&
-                        row.data.schoolId === principal.schoolId);
+                        true);
                     res.status(200).json(scopedCertificates);
                     return;
                 }
@@ -1516,11 +1465,11 @@ async function apiHandler(req, res) {
         }
         if (req.method === 'POST') {
             const payload = safePayload(req.body);
-            const data = { ...payload, schoolId: principal.schoolId, createdBy: principal.uid, ...(principal.locationId ? { locationId: principal.locationId } : {}) };
+            const data = { ...payload, createdBy: principal.uid, ...(principal.locationId ? { locationId: principal.locationId } : {}) };
             if (collection === 'lessons' && principal.role === 'instructor') {
                 const studentId = String(payload.studentId || '');
                 const student = studentId ? await store.get('students', studentId) : null;
-                if (!student || student.schoolId !== principal.schoolId || String(student.assignedInstructorId || '') !== principal.uid) {
+                if (!student || String(student.assignedInstructorId || '') !== principal.uid) {
                     res.status(403).json({ error: 'Lessons can only be created for assigned students' });
                     return;
                 }
@@ -1536,7 +1485,7 @@ async function apiHandler(req, res) {
                     return;
                 }
                 const student = await store.get('students', studentId);
-                if (!student || student.schoolId !== principal.schoolId || String(student.assignedInstructorId || '') !== principal.uid) {
+                if (!student || String(student.assignedInstructorId || '') !== principal.uid) {
                     res.status(403).json({ error: 'Attendance can only be marked for an assigned student' });
                     return;
                 }
@@ -1548,13 +1497,13 @@ async function apiHandler(req, res) {
                     return;
                 }
                 const studentId = String(payload.studentId || '');
-                if (!studentId || !String(payload.objectPath || '').startsWith(`drivepro/${principal.schoolId}/`)) {
-                    res.status(400).json({ error: 'A student and school-scoped private certificate object are required' });
+                if (!studentId || !String(payload.objectPath || '').startsWith(`drivepro/${principal.uid}/certificate/`)) {
+                    res.status(400).json({ error: 'A student and private certificate uploaded by this admin are required' });
                     return;
                 }
                 const student = await store.get('students', studentId);
-                if (!student || student.schoolId !== principal.schoolId || student.courseCompleted !== true) {
-                    res.status(409).json({ error: 'Student must belong to this school and have courseCompleted=true' });
+                if (!student || student.courseCompleted !== true || (principal.locationId && student.locationId !== principal.locationId)) {
+                    res.status(409).json({ error: 'Student must belong to this location and have courseCompleted=true' });
                     return;
                 }
                 Object.assign(data, { studentId, studentName: String(student.name || ''), course: String(student.course || ''),
@@ -1569,7 +1518,7 @@ async function apiHandler(req, res) {
                     res.status(400).json({ error: 'A future lesson time and instructor are required' });
                     return;
                 }
-                const lockIds = [`${principal.schoolId}__instructor__${instructorId}`, ...(vehicleId ? [`${principal.schoolId}__vehicle__${vehicleId}`] : [])].sort();
+                const lockIds = [`global__instructor__${instructorId}`, ...(vehicleId ? [`global__vehicle__${vehicleId}`] : [])].sort();
                 for (const lockId of lockIds) {
                     const prior = await store.get('schedule_locks', lockId);
                     if (prior) {
@@ -1583,7 +1532,7 @@ async function apiHandler(req, res) {
                         await store.remove('schedule_locks', lockId);
                     }
                     try {
-                        await store.create('schedule_locks', { schoolId: principal.schoolId, createdAt: new Date().toISOString() }, lockId);
+                        await store.create('schedule_locks', { createdAt: new Date().toISOString() }, lockId);
                         lessonLocks.push(lockId);
                     }
                     catch {
@@ -1593,7 +1542,7 @@ async function apiHandler(req, res) {
                         return;
                     }
                 }
-                const [bookedRows, scheduleRows] = await Promise.all([store.list('booking_slots', { schoolId: principal.schoolId, locationId: principal.locationId || undefined, limit: 500 }), store.list('schedule_slots', { schoolId: principal.schoolId, locationId: principal.locationId || undefined, limit: 500 })]);
+                const [bookedRows, scheduleRows] = await Promise.all([store.list('booking_slots', { locationId: principal.locationId || undefined, limit: 500 }), store.list('schedule_slots', { locationId: principal.locationId || undefined, limit: 500 })]);
                 const end = new Date(start.getTime() + Number(data.durationMinutes || 60) * 60000);
                 const conflict = [...bookedRows, ...scheduleRows].some(row => {
                     const other = row.data;
@@ -1619,7 +1568,7 @@ async function apiHandler(req, res) {
                 const vehicleId = String(data.vehicleId || '');
                 if (Number.isFinite(start.getTime()) && instructorId) {
                     const ms = start.getTime();
-                    const slotData = { schoolId: principal.schoolId, ...(data.locationId ? { locationId: data.locationId } : {}), instructorId, vehicleId, startAt: start.toISOString(), durationMinutes: Number(data.durationMinutes || 60), status: 'booked', source: 'lesson', lessonId: createdId };
+                    const slotData = { ...(data.locationId ? { locationId: data.locationId } : {}), instructorId, vehicleId, startAt: start.toISOString(), durationMinutes: Number(data.durationMinutes || 60), status: 'booked', source: 'lesson', lessonId: createdId };
                     await store.create('booking_slots', { ...slotData, kind: 'instructor' }, `${instructorId}_${ms}`);
                     if (vehicleId)
                         await store.create('booking_slots', { ...slotData, kind: 'vehicle' }, `v_${vehicleId}_${ms}`);
@@ -1667,10 +1616,6 @@ async function apiHandler(req, res) {
             const existing = await store.get(collection, id);
             if (!existing) {
                 res.status(404).json({ error: 'Record not found' });
-                return;
-            }
-            if (principal.role === 'admin' && principal.schoolId && existing.schoolId !== principal.schoolId) {
-                res.status(403).json({ error: 'Record belongs to another school' });
                 return;
             }
             if (principal.locationId && existing.locationId !== principal.locationId) {
@@ -1738,8 +1683,8 @@ async function apiHandler(req, res) {
         }
         if (req.method === 'DELETE' && id && principal.role === 'admin') {
             const existing = await store.get(collection, id);
-            if (existing && principal.schoolId && existing.schoolId !== principal.schoolId) {
-                res.status(403).json({ error: 'Record belongs to another school' });
+            if (existing && principal.locationId && existing.locationId !== principal.locationId) {
+                res.status(403).json({ error: 'Record belongs to another location' });
                 return;
             }
             await store.remove(collection, id);

@@ -1,7 +1,7 @@
 "use strict";
 // Developed by @Ramana Code Softwares
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.notifyCertificateAvailable = exports.notifyCourseCompletion = exports.notifyPaymentReceived = exports.notifyInstructorRegistration = exports.notifyStudentRegistration = exports.api = exports.adminDeleteUser = exports.adminResetPassword = exports.expireBookingHolds = exports.confirmBookingPayment = exports.createSchoolAccount = exports.initializeAdminSchoolId = exports.submitBookingRequest = exports.getPublicCatalog = exports.callWebhook = void 0;
+exports.notifyCertificateAvailable = exports.notifyCourseCompletion = exports.notifyPaymentReceived = exports.notifyInstructorRegistration = exports.notifyStudentRegistration = exports.api = exports.adminDeleteUser = exports.adminResetPassword = exports.expireBookingHolds = exports.confirmBookingPayment = exports.createSchoolAccount = exports.submitBookingRequest = exports.getPublicCatalog = exports.callWebhook = void 0;
 const node_crypto_1 = require("node:crypto");
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
@@ -312,7 +312,6 @@ exports.callWebhook = (0, https_1.onRequest)({
         return;
     }
     await store.create('call_enquiries', {
-        schoolId: String(settings.schoolId || process.env.PUBLIC_SCHOOL_ID || ''),
         source: 'cloud_autoreply', provider, providerCallId: event.callId, phoneNumber: event.phoneNumber,
         callStatus: answered ? 'answered' : 'missed', rawStatus: event.status, direction: event.direction,
         durationSeconds: event.durationSeconds, recordingUrl: event.recordingUrl || null, agentName: event.agentName || null,
@@ -633,51 +632,6 @@ exports.submitBookingRequest = (0, https_1.onCall)({ region: "asia-south1", maxI
  * current administrator session is never replaced. Student accounts remain
  * inactive until payment confirmation; instructors are active immediately.
  */
-/**
- * One-time Admin school ID initialization.
- * Run while signed in as the active administrator.
- * Existing Firebase custom claims are preserved.
- */
-exports.initializeAdminSchoolId = (0, https_1.onCall)({ region: "asia-south1", maxInstances: 2 }, async (request) => {
-    const uid = requireAdmin(request);
-    await assertAdmin(uid);
-    const schoolId = "mentor-driving-london";
-    const adminRef = db.collection("users").doc(uid);
-    const [adminSnap, publicSchoolSnap, authUser] = await Promise.all([
-        adminRef.get(),
-        db.collection("public_info").doc("school").get(),
-        (0, auth_1.getAuth)().getUser(uid),
-    ]);
-    if (!adminSnap.exists) {
-        throw new https_1.HttpsError("not-found", "Admin profile not found.");
-    }
-    const currentSchoolId = firstString(adminSnap.data()?.schoolId, adminSnap.data()?.school_id);
-    if (currentSchoolId && currentSchoolId !== schoolId) {
-        throw new https_1.HttpsError("failed-precondition", "Admin profile already has a different school ID.");
-    }
-    if (firstString(publicSchoolSnap.data()?.schoolId) !== schoolId) {
-        throw new https_1.HttpsError("failed-precondition", "Public school ID does not match the configured school ID.");
-    }
-    const existingClaims = authUser.customClaims || {};
-    if (existingClaims.role && existingClaims.role !== "admin") {
-        throw new https_1.HttpsError("permission-denied", "Firebase account role is not admin.");
-    }
-    await (0, auth_1.getAuth)().setCustomUserClaims(uid, {
-        ...existingClaims,
-        role: "admin",
-        schoolId,
-    });
-    await adminRef.update({
-        schoolId,
-        updatedAt: firestore_1.FieldValue.serverTimestamp(),
-    });
-    firebase_functions_1.logger.info("Admin school ID initialized", { uid, schoolId });
-    return {
-        success: true,
-        message: "Admin school ID initialized successfully.",
-        schoolId,
-    };
-});
 exports.createSchoolAccount = (0, https_1.onCall)({ region: "asia-south1", maxInstances: 5 }, async (request) => {
     const uid = requireAdmin(request);
     await assertAdmin(uid);
@@ -707,21 +661,22 @@ exports.createSchoolAccount = (0, https_1.onCall)({ region: "asia-south1", maxIn
         throw new https_1.HttpsError("already-exists", "An account may already exist for this email.");
     });
     const adminProfileSnap = await db.collection("users").doc(uid).get();
-    const schoolId = firstString(adminProfileSnap.data()?.schoolId, adminProfileSnap.data()?.school_id);
+    const callerLocationId = firstString(request.auth?.token?.locationId);
+    const locationId = callerLocationId || firstString(data.locationId, adminProfileSnap.data()?.locationId);
     const profile = {
         uid: authUser.uid,
         name,
         email,
         phone,
         role,
-        schoolId,
+        ...(locationId ? { locationId } : {}),
         active: role === "instructor",
         paymentStatus: role === "instructor" ? "not_required" : "pending",
         createdAt: firestore_1.FieldValue.serverTimestamp(),
         updatedAt: firestore_1.FieldValue.serverTimestamp(),
     };
     try {
-        await (0, auth_1.getAuth)().setCustomUserClaims(authUser.uid, { role, schoolId });
+        await (0, auth_1.getAuth)().setCustomUserClaims(authUser.uid, { role, ...(locationId ? { locationId } : {}) });
         await db.collection("users").doc(authUser.uid).set(profile);
         if (role === "student") {
             const bookingRequestId = firstString(data.bookingRequestId);
@@ -731,7 +686,7 @@ exports.createSchoolAccount = (0, https_1.onCall)({ region: "asia-south1", maxIn
             const requestData = requestSnap?.data();
             await db.collection("students").doc(authUser.uid).set({
                 userId: authUser.uid,
-                schoolId,
+                ...(locationId ? { locationId } : {}),
                 name,
                 phone,
                 email,
@@ -762,7 +717,7 @@ exports.createSchoolAccount = (0, https_1.onCall)({ region: "asia-south1", maxIn
                 email,
                 active: true,
                 userId: authUser.uid,
-                schoolId,
+                ...(locationId ? { locationId } : {}),
                 assignedVehicleId: firstString(data.assignedVehicleId),
                 workingDays: Array.isArray(data.workingDays) ? data.workingDays : [],
                 workingHours: firstString(data.workingHours),

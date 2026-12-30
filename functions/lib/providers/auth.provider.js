@@ -27,11 +27,9 @@ class FirebaseTokenAuthProvider {
         if (!['admin', 'instructor', 'student'].includes(role)) {
             throw new Error('User has no supported role');
         }
-        const schoolId = String(decoded.schoolId || profile.schoolId || '');
         return {
             uid: decoded.uid,
             role: role,
-            schoolId,
             email: decoded.email,
             locationId: typeof decoded.locationId === 'string'
                 ? decoded.locationId
@@ -69,7 +67,6 @@ class Hs256JwtAuthProvider {
         return {
             uid: String(payload.sub),
             role: role,
-            schoolId: String(payload.schoolId || ''),
             email: typeof payload.email === 'string' ? payload.email : undefined,
             locationId: typeof payload.locationId === 'string' ? payload.locationId : undefined,
         };

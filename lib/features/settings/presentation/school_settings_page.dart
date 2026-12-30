@@ -35,7 +35,6 @@ class _SchoolSettingsPageState extends ConsumerState<SchoolSettingsPage> {
   final _formKey = GlobalKey<FormState>();
   bool _loaded = false;
   bool _saving = false;
-  bool _initializingSchoolId = false;
   final Set<String> _uploadingImages = <String>{};
 
   // text fields, one controller per Firestore key
@@ -111,19 +110,6 @@ class _SchoolSettingsPageState extends ConsumerState<SchoolSettingsPage> {
                     const SizedBox(height: 6),
                     const Text('Everything entered here is shown in the app title bar and on the public DrivePro website (header, contact section and footer).'),
                     const SizedBox(height: 12),
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.verified_user_outlined),
-                        title: const Text('School ID: mentor-driving-london', style: TextStyle(fontWeight: FontWeight.w800)),
-                        subtitle: const Text('One-time setup for the main administrator account. After success, sign out and sign in again.'),
-                        trailing: OutlinedButton(
-                          onPressed: _initializingSchoolId ? null : _initializeSchoolId,
-                          child: _initializingSchoolId
-                              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                              : const Text('Verify / initialize'),
-                        ),
-                      ),
-                    ),
                     const SizedBox(height: 18),
                     Form(
                       key: _formKey,
@@ -182,23 +168,6 @@ class _SchoolSettingsPageState extends ConsumerState<SchoolSettingsPage> {
     );
   }
 
-
-  Future<void> _initializeSchoolId() async {
-    if (!ProviderConfig.hasApi) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('School ID initialization requires the configured DrivePro API.')));
-      return;
-    }
-    setState(() => _initializingSchoolId = true);
-    try {
-      final result = await DriveProApi.instance.post('/v1/admin/initialize-school-id', const {});
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${result['message'] ?? 'School ID verified.'}')));
-    } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('School ID initialization failed: $error')));
-    } finally {
-      if (mounted) setState(() => _initializingSchoolId = false);
-    }
-  }
 
   // ---------------------------------------------------------------- widgets
 

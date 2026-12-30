@@ -9,7 +9,6 @@ export class FirestoreDatabaseProvider implements DatabaseProvider {
   }
   async list(collection: string, query: RecordQuery) {
     let ref: FirebaseFirestore.Query = this.db.collection(collection);
-    if (query.schoolId) ref = ref.where('schoolId', '==', query.schoolId);
     if (query.ownerId) ref = ref.where('ownerId', '==', query.ownerId);
     if (query.locationId) ref = ref.where('locationId', '==', query.locationId);
     if (query.activeOnly) ref = ref.where('active', '==', true);
@@ -28,18 +27,17 @@ export class FirestoreDatabaseProvider implements DatabaseProvider {
     await this.db.collection(collection).doc(id).set({ ...data, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   }
   async remove(collection: string, id: string) { await this.db.collection(collection).doc(id).delete(); }
-  async recordPayment(input: { schoolId: string; studentId: string; amount: number; payment: JsonMap }) {
+  async recordPayment(input: { studentId: string; amount: number; payment: JsonMap }) {
     const studentRef = this.db.collection('students').doc(input.studentId);
     const paymentRef = this.db.collection('payments').doc();
     await this.db.runTransaction(async tx => {
       const snap = await tx.get(studentRef);
       if (!snap.exists) throw Object.assign(new Error('Student not found'), { status: 404 });
       const student = snap.data() || {};
-      if (student.schoolId !== input.schoolId) throw Object.assign(new Error('Student belongs to another school'), { status: 403 });
       const total = Number(student.totalFee || 0); const paid = Number(student.paidFee || 0);
       if (input.amount <= 0 || input.amount > total - paid + 0.000001) throw Object.assign(new Error('Payment exceeds pending fee or amount is invalid'), { status: 409 });
       tx.update(studentRef, { paidFee: paid + input.amount, updatedAt: FieldValue.serverTimestamp() });
-      tx.create(paymentRef, { ...input.payment, schoolId: input.schoolId, studentId: input.studentId, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+      tx.create(paymentRef, { ...input.payment, studentId: input.studentId, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
     });
     return paymentRef.id;
   }

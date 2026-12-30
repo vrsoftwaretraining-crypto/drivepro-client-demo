@@ -29,24 +29,6 @@
       ]
     },
     {
-      "collectionGroup": "success_stories",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "schoolId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "active",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
       "collectionGroup": "activity_logs",
       "queryScope": "COLLECTION",
       "fields": [

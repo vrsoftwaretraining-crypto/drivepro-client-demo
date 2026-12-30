@@ -20,7 +20,6 @@ try {
     collection text NOT NULL, id text NOT NULL, school_id text, owner_id text,
     data jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(collection,id))`);
-  await pool.query('CREATE INDEX IF NOT EXISTS drivepro_records_school_idx ON drivepro_records(collection,school_id)');
   await pool.query('CREATE INDEX IF NOT EXISTS drivepro_records_owner_idx ON drivepro_records(collection,owner_id)');
 
   let total = 0;
@@ -33,9 +32,9 @@ try {
         const page = await query.get();
         for (const doc of page.docs) {
           const data = doc.data();
-          await pool.query(`INSERT INTO drivepro_records(collection,id,school_id,owner_id,data) VALUES($1,$2,$3,$4,$5::jsonb)
-            ON CONFLICT(collection,id) DO UPDATE SET school_id=EXCLUDED.school_id,owner_id=EXCLUDED.owner_id,data=EXCLUDED.data,updated_at=now()`,
-            [name, doc.id, typeof data.schoolId === 'string' ? data.schoolId : null, typeof data.ownerId === 'string' ? data.ownerId : null, JSON.stringify(data)]);
+          await pool.query(`INSERT INTO drivepro_records(collection,id,owner_id,data) VALUES($1,$2,$3,$4::jsonb)
+            ON CONFLICT(collection,id) DO UPDATE SET owner_id=EXCLUDED.owner_id,data=EXCLUDED.data,updated_at=now()`,
+            [name, doc.id, typeof data.ownerId === 'string' ? data.ownerId : null, JSON.stringify(data)]);
           total++;
         }
         cursor = page.docs.at(-1);

@@ -67,8 +67,7 @@ service cloud.firestore {
         && request.resource.data.securityQuestionsSet == true;
       allow update: if signedIn() && request.auth.uid == userId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'photoUrl', 'updatedAt'])
-        && request.resource.data.role == resource.data.role
-        && request.resource.data.schoolId == resource.data.schoolId;
+        && request.resource.data.role == resource.data.role;
     }
 
     match /system/{docId} {

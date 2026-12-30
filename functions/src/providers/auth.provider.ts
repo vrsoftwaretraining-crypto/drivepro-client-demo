@@ -35,12 +35,10 @@ export class FirebaseTokenAuthProvider implements AuthProvider {
       throw new Error('User has no supported role');
     }
 
-    const schoolId = String(decoded.schoolId || profile.schoolId || '');
 
     return {
       uid: decoded.uid,
       role: role as AuthPrincipal['role'],
-      schoolId,
       email: decoded.email,
       locationId:
         typeof decoded.locationId === 'string'
@@ -94,7 +92,6 @@ export class Hs256JwtAuthProvider implements AuthProvider {
     return {
       uid: String(payload.sub),
       role: role as AuthPrincipal['role'],
-      schoolId: String(payload.schoolId || ''),
       email: typeof payload.email === 'string' ? payload.email : undefined,
       locationId:
         typeof payload.locationId === 'string' ? payload.locationId : undefined,

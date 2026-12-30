@@ -2,7 +2,6 @@
 export type JsonMap = Record<string, unknown>;
 export interface RecordQuery {
   id?: string;
-  schoolId?: string;
   ownerId?: string;
   locationId?: string;
   limit?: number;
@@ -17,13 +16,12 @@ export interface DatabaseProvider {
   create(collection: string, data: JsonMap, id?: string): Promise<string>;
   update(collection: string, id: string, data: JsonMap): Promise<void>;
   remove(collection: string, id: string): Promise<void>;
-  recordPayment(input: { schoolId: string; studentId: string; amount: number; payment: JsonMap }): Promise<string>;
+  recordPayment(input: { studentId: string; amount: number; payment: JsonMap }): Promise<string>;
   health(): Promise<{ provider: string; ok: boolean }>;
 }
 export interface AuthPrincipal {
   uid: string;
   role: 'admin' | 'instructor' | 'student';
-  schoolId: string;
   email?: string;
   locationId?: string;
 }
