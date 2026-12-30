@@ -1,4 +1,7 @@
-// Developed by @Ramana Code Softwares
+
+ // Developed by @Ramana Code Softwares
+
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,7 +13,6 @@ import '../providers/vehicle_providers.dart';
 import '../../../core/utils/dispose_later.dart';
 import '../../../core/widgets/details_dialog.dart';
 import '../../../core/services/profile_photo_service.dart';
-
 import '../../../core/utils/ui_helpers.dart';
 
 class VehiclesPage extends ConsumerWidget {
@@ -21,227 +23,331 @@ class VehiclesPage extends ConsumerWidget {
     WidgetRef ref, {
     SchoolVehicle? current,
   }) async {
-    final reg = TextEditingController(text: current?.registrationNumber ?? '');
+    final reg = TextEditingController(
+      text: current?.registrationNumber ?? '',
+    );
     final model = TextEditingController(text: current?.makeModel ?? '');
     final photoUrl = TextEditingController(text: current?.photoUrl ?? '');
+
     String transmission = current?.transmission ?? 'Manual';
     String fuel = current?.fuelType ?? 'Petrol';
     DateTime? insurance = current?.insuranceExpiry;
     DateTime? fc = current?.fcExpiry;
+
     bool uploadingPhoto = false;
+    Uint8List? localPhotoBytes;
+
     final formKey = GlobalKey<FormState>();
 
     final result = await showDialog<SchoolVehicle>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(current == null ? 'Add vehicle' : 'Edit vehicle'),
-          content: SizedBox(
-            width: ResponsiveLayout.dialogWidth(context, 440),
-            child: Form(
-              key: formKey,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextFormField(
-                      controller: reg,
-                      decoration: const InputDecoration(
-                        labelText: 'Registration number',
-                      ),
-                      validator: (value) =>
-                          value == null || value.trim().isEmpty
-                              ? 'Registration number is required.'
-                              : null,
+        builder: (context, setDialogState) {
+          Widget vehiclePhotoPicker() {
+            return SizedBox(
+              width: 116,
+              child: Column(
+                children: [
+                  Container(
+                    width: 116,
+                    height: 104,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.grey.shade400),
+                      borderRadius: BorderRadius.circular(10),
+                      color: Colors.grey.shade100,
                     ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: model,
-                      decoration:
-                          const InputDecoration(labelText: 'Make / model'),
-                      validator: (value) =>
-                          value == null || value.trim().isEmpty
-                              ? 'Vehicle model is required.'
-                              : null,
-                    ),
-                    const SizedBox(height: 12),
-                    if (photoUrl.text.isNotEmpty)
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(14),
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: 150,
-                          child: Image.network(
-                            photoUrl.text,
+                    child: localPhotoBytes != null
+                        ? Image.memory(
+                            localPhotoBytes!,
+                            width: 116,
+                            height: 104,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const ColoredBox(
-                              color: Color(0xFFE9EEF6),
-                              child: Center(
-                                  child: Icon(Icons.directions_car_outlined,
-                                      size: 42)),
+                          )
+                        : photoUrl.text.trim().isNotEmpty
+                            ? Image.network(
+                                photoUrl.text.trim(),
+                                width: 116,
+                                height: 104,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.directions_car_outlined,
+                                  size: 36,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.directions_car_outlined,
+                                size: 42,
+                              ),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: 116,
+                    child: OutlinedButton(
+                      onPressed: uploadingPhoto
+                          ? null
+                          : () async {
+                              try {
+                                final bytes =
+                                    await ProfilePhotoService.pickImageBytes();
+
+                                if (bytes == null || !context.mounted) return;
+
+                                setDialogState(() {
+                                  localPhotoBytes = bytes;
+                                  uploadingPhoto = true;
+                                });
+
+                                final fallbackId = reg.text
+                                    .trim()
+                                    .toUpperCase()
+                                    .replaceAll(
+                                      RegExp(r'[^A-Z0-9]+'),
+                                      '-',
+                                    );
+
+                                final url =
+                                    await ProfilePhotoService.uploadBytes(
+                                  bytes,
+                                  folder: 'vehicles',
+                                  userId: current?.id.isNotEmpty == true
+                                      ? current!.id
+                                      : (fallbackId.isEmpty
+                                          ? 'vehicle-${DateTime.now().millisecondsSinceEpoch}'
+                                          : fallbackId),
+                                );
+
+                                if (!context.mounted) return;
+
+                                setDialogState(() {
+                                  photoUrl.text = url;
+                                  uploadingPhoto = false;
+                                });
+
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Vehicle image uploaded successfully.',
+                                    ),
+                                  ),
+                                );
+                              } catch (error) {
+                                if (context.mounted) {
+                                  setDialogState(
+                                    () => uploadingPhoto = false,
+                                  );
+
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Vehicle image upload failed: $error',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                      child: uploadingPhoto
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Text(
+                              'Add Photo',
+                              overflow: TextOverflow.ellipsis,
                             ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          return AlertDialog(
+            title: Text(
+              current == null ? 'Add vehicle' : 'Edit vehicle',
+            ),
+            content: SizedBox(
+              width: ResponsiveLayout.dialogWidth(context, 440),
+              child: Form(
+                key: formKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              children: [
+                                TextFormField(
+                                  controller: reg,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Registration number',
+                                  ),
+                                  validator: (value) =>
+                                      value == null ||
+                                              value.trim().isEmpty
+                                          ? 'Registration number is required.'
+                                          : null,
+                                ),
+                                const SizedBox(height: 12),
+                                TextFormField(
+                                  controller: model,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Make / model',
+                                  ),
+                                  validator: (value) =>
+                                      value == null ||
+                                              value.trim().isEmpty
+                                          ? 'Vehicle model is required.'
+                                          : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          vehiclePhotoPicker(),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'JPG, PNG or WEBP • 5 MB max',
+                          style: TextStyle(
+                            color: Color(0xFF61718A),
+                            fontSize: 12,
                           ),
                         ),
                       ),
-                    const SizedBox(height: 10),
-                    Wrap(spacing: 10, runSpacing: 8, children: [
-                      FilledButton.tonalIcon(
-                        onPressed: uploadingPhoto
-                            ? null
-                            : () async {
-                                setDialogState(() => uploadingPhoto = true);
-                                try {
-                                  final fallbackId = reg.text
-                                      .trim()
-                                      .toUpperCase()
-                                      .replaceAll(RegExp(r'[^A-Z0-9]+'), '-');
-                                  final url =
-                                      await ProfilePhotoService.pickAndUpload(
-                                    folder: 'vehicles',
-                                    userId: current?.id.isNotEmpty == true
-                                        ? current!.id
-                                        : (fallbackId.isEmpty
-                                            ? 'vehicle-${DateTime.now().millisecondsSinceEpoch}'
-                                            : fallbackId),
-                                  );
-                                  if (url != null) {
-                                    photoUrl.text = url;
-                                    setDialogState(() {});
-                                  }
-                                } catch (error) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                            content: Text(
-                                                'Vehicle image upload failed: $error')));
-                                  }
-                                } finally {
-                                  setDialogState(() => uploadingPhoto = false);
-                                }
-                              },
-                        icon: uploadingPhoto
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2))
-                            : const Icon(Icons.add_photo_alternate_outlined),
-                        label: Text(uploadingPhoto
-                            ? 'Uploading image…'
-                            : (photoUrl.text.isEmpty
-                                ? 'Select vehicle image'
-                                : 'Change image')),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: transmission,
+                        decoration: const InputDecoration(
+                          labelText: 'Transmission',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'Manual',
+                            child: Text('Manual'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Automatic',
+                            child: Text('Automatic'),
+                          ),
+                        ],
+                        onChanged: (value) => setDialogState(
+                          () => transmission = value ?? 'Manual',
+                        ),
                       ),
-                      if (photoUrl.text.isNotEmpty)
-                        OutlinedButton.icon(
-                          onPressed: uploadingPhoto
-                              ? null
-                              : () => setDialogState(() => photoUrl.clear()),
-                          icon: const Icon(Icons.delete_outline_rounded),
-                          label: const Text('Remove image'),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: fuel,
+                        decoration: const InputDecoration(
+                          labelText: 'Fuel type',
                         ),
-                    ]),
-                    const Padding(
-                      padding: EdgeInsets.only(top: 4),
-                      child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text('JPG, PNG or WEBP • 5 MB max',
-                              style: TextStyle(
-                                  color: Color(0xFF61718A), fontSize: 12))),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: transmission,
-                      decoration:
-                          const InputDecoration(labelText: 'Transmission'),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'Manual',
-                          child: Text('Manual'),
+                        items: const [
+                          'Petrol',
+                          'Diesel',
+                          'CNG',
+                          'Electric',
+                        ].map(
+                          (value) => DropdownMenuItem(
+                            value: value,
+                            child: Text(value),
+                          ),
+                        ).toList(),
+                        onChanged: (value) => setDialogState(
+                          () => fuel = value ?? 'Petrol',
                         ),
-                        DropdownMenuItem(
-                          value: 'Automatic',
-                          child: Text('Automatic'),
-                        ),
-                      ],
-                      onChanged: (value) => setDialogState(
-                        () => transmission = value ?? 'Manual',
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: fuel,
-                      decoration: const InputDecoration(labelText: 'Fuel type'),
-                      items: const ['Petrol', 'Diesel', 'CNG', 'Electric']
-                          .map(
-                            (value) => DropdownMenuItem(
-                              value: value,
-                              child: Text(value),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) =>
-                          setDialogState(() => fuel = value ?? 'Petrol'),
-                    ),
-                    const SizedBox(height: 12),
-                    _datePicker(context, 'Insurance expiry', insurance,
+                      const SizedBox(height: 12),
+                      _datePicker(
+                        context,
+                        'Insurance expiry',
+                        insurance,
                         (value) {
-                      setDialogState(() => insurance = value);
-                    }),
-                    const SizedBox(height: 8),
-                    _datePicker(context, 'Fitness certificate expiry', fc,
+                          setDialogState(() => insurance = value);
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      _datePicker(
+                        context,
+                        'Fitness certificate expiry',
+                        fc,
                         (value) {
-                      setDialogState(() => fc = value);
-                    }),
-                  ],
+                          setDialogState(() => fc = value);
+                        },
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-                Navigator.pop(
-                  dialogContext,
-                  SchoolVehicle(
-                    id: current?.id ?? '',
-                    registrationNumber: reg.text,
-                    makeModel: model.text,
-                    transmission: transmission,
-                    fuelType: fuel,
-                    insuranceExpiry: insurance,
-                    fcExpiry: fc,
-                    photoUrl: photoUrl.text,
-                    active: current?.active ?? true,
-                  ),
-                );
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (uploadingPhoto) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Please wait for image upload to finish.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+
+                  if (!formKey.currentState!.validate()) return;
+
+                  Navigator.pop(
+                    dialogContext,
+                    SchoolVehicle(
+                      id: current?.id ?? '',
+                      registrationNumber: reg.text.trim(),
+                      makeModel: model.text.trim(),
+                      transmission: transmission,
+                      fuelType: fuel,
+                      insuranceExpiry: insurance,
+                      fcExpiry: fc,
+                      photoUrl: photoUrl.text.trim(),
+                      active: current?.active ?? true,
+                    ),
+                  );
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
 
     disposeLater(reg);
     disposeLater(model);
     disposeLater(photoUrl);
+
     if (result == null) return;
 
     final repository = ref.read(vehicleRepositoryProvider);
+
     try {
       if (current == null) {
         await repository.add(result);
-        ref.invalidate(vehiclesProvider);
       } else {
         await repository.update(result);
-        ref.invalidate(vehiclesProvider);
       }
+
+      ref.invalidate(vehiclesProvider);
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -260,8 +366,9 @@ class VehiclesPage extends ConsumerWidget {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(label),
-      subtitle:
-          Text(value == null ? 'Not set' : DateFormat.yMMMd().format(value)),
+      subtitle: Text(
+        value == null ? 'Not set' : DateFormat.yMMMd().format(value),
+      ),
       trailing: IconButton(
         icon: const Icon(Icons.calendar_month),
         onPressed: () async {
@@ -271,6 +378,7 @@ class VehiclesPage extends ConsumerWidget {
             firstDate: DateTime(2020),
             lastDate: DateTime(2100),
           );
+
           if (picked != null) onChanged(picked);
         },
       ),
@@ -281,6 +389,7 @@ class VehiclesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final canManage =
         ref.watch(appUserProvider).valueOrNull?.isMainAdmin ?? false;
+
     final data = ref.watch(vehiclesProvider);
 
     return Scaffold(
@@ -299,19 +408,26 @@ class VehiclesPage extends ConsumerWidget {
         ],
       ),
       body: data.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) =>
-            Center(child: Text('Unable to load vehicles: $error')),
+        loading: () => const Center(
+          child: CircularProgressIndicator(),
+        ),
+        error: (error, stack) => Center(
+          child: Text('Unable to load vehicles: $error'),
+        ),
         data: (items) {
           if (items.isEmpty) {
-            return const Center(child: Text('No vehicles registered yet.'));
+            return const Center(
+              child: Text('No vehicles registered yet.'),
+            );
           }
+
           return ListView.separated(
             padding: const EdgeInsets.all(20),
             itemCount: items.length,
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final vehicle = items[index];
+
               return Card(
                 child: ListTile(
                   onTap: () => showDetailsDialog(
@@ -320,31 +436,44 @@ class VehiclesPage extends ConsumerWidget {
                     photoUrl: vehicle.photoUrl,
                     details: [
                       MapEntry(
-                          'Registration number', vehicle.registrationNumber),
+                        'Registration number',
+                        vehicle.registrationNumber,
+                      ),
                       MapEntry('Make / model', vehicle.makeModel),
                       MapEntry('Transmission', vehicle.transmission),
                       MapEntry('Fuel type', vehicle.fuelType),
                       MapEntry(
-                          'Insurance expiry',
-                          vehicle.insuranceExpiry == null
-                              ? 'Not set'
-                              : DateFormat.yMMMd()
-                                  .format(vehicle.insuranceExpiry!)),
+                        'Insurance expiry',
+                        vehicle.insuranceExpiry == null
+                            ? 'Not set'
+                            : DateFormat.yMMMd().format(
+                                vehicle.insuranceExpiry!,
+                              ),
+                      ),
                       MapEntry(
-                          'Fitness certificate expiry',
-                          vehicle.fcExpiry == null
-                              ? 'Not set'
-                              : DateFormat.yMMMd().format(vehicle.fcExpiry!)),
+                        'Fitness certificate expiry',
+                        vehicle.fcExpiry == null
+                            ? 'Not set'
+                            : DateFormat.yMMMd().format(
+                                vehicle.fcExpiry!,
+                              ),
+                      ),
                       MapEntry(
-                          'Status', vehicle.active ? 'Active' : 'Archived'),
+                        'Status',
+                        vehicle.active ? 'Active' : 'Archived',
+                      ),
                       MapEntry('Vehicle ID', vehicle.id),
                     ],
                   ),
                   leading: vehicle.photoUrl.isEmpty
                       ? const CircleAvatar(
-                          child: Icon(Icons.directions_car_filled_outlined))
+                          child: Icon(
+                            Icons.directions_car_filled_outlined,
+                          ),
+                        )
                       : CircleAvatar(
-                          backgroundImage: NetworkImage(vehicle.photoUrl)),
+                          backgroundImage: NetworkImage(vehicle.photoUrl),
+                        ),
                   title: Text(vehicle.registrationNumber),
                   subtitle: Text(
                     '${vehicle.makeModel} • ${vehicle.transmission} • ${vehicle.fuelType}\n'
@@ -356,36 +485,58 @@ class VehiclesPage extends ConsumerWidget {
                       ? PopupMenuButton<String>(
                           onSelected: (value) async {
                             if (value == 'edit') {
-                              await _openForm(context, ref, current: vehicle);
+                              await _openForm(
+                                context,
+                                ref,
+                                current: vehicle,
+                              );
                             } else if (value == 'archive') {
                               await ref
                                   .read(vehicleRepositoryProvider)
                                   .archive(vehicle.id);
+
+                              ref.invalidate(vehiclesProvider);
                             } else if (value == 'restore') {
-                              await ref.read(vehicleRepositoryProvider).update(
-                                  SchoolVehicle(
+                              await ref
+                                  .read(vehicleRepositoryProvider)
+                                  .update(
+                                    SchoolVehicle(
                                       id: vehicle.id,
                                       registrationNumber:
                                           vehicle.registrationNumber,
                                       makeModel: vehicle.makeModel,
                                       transmission: vehicle.transmission,
                                       fuelType: vehicle.fuelType,
-                                      insuranceExpiry: vehicle.insuranceExpiry,
+                                      insuranceExpiry:
+                                          vehicle.insuranceExpiry,
                                       fcExpiry: vehicle.fcExpiry,
                                       photoUrl: vehicle.photoUrl,
-                                      active: true));
+                                      active: true,
+                                    ),
+                                  );
+
+                              ref.invalidate(vehiclesProvider);
                             }
                           },
                           itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'edit', child: Text('Edit')),
                             PopupMenuItem(
-                                value: 'archive', child: Text('Archive')),
+                              value: 'edit',
+                              child: Text('Edit'),
+                            ),
                             PopupMenuItem(
-                                value: 'restore', child: Text('Restore')),
+                              value: 'archive',
+                              child: Text('Archive'),
+                            ),
+                            PopupMenuItem(
+                              value: 'restore',
+                              child: Text('Restore'),
+                            ),
                           ],
                         )
                       : Chip(
-                          label: Text(vehicle.active ? 'Active' : 'Archived'),
+                          label: Text(
+                            vehicle.active ? 'Active' : 'Archived',
+                          ),
                         ),
                 ),
               );
@@ -396,3 +547,4 @@ class VehiclesPage extends ConsumerWidget {
     );
   }
 }
+

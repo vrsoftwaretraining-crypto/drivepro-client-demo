@@ -289,62 +289,56 @@ export async function apiHandler(req: Request, res: Response): Promise<void> {
     return;
   }
   try {
-    // Bootstrap route: verify the Firebase ID token cryptographically, then
-    // authorize using the existing Firestore admin profile. This deliberately
-    // runs before authenticate(), because the token may not have role/schoolId
-    // custom claims yet. It never trusts role or schoolId from the request body.
+    const principal = await authenticate(req);
+
+    // One-time initialization for the single-school Admin account.
+    // This route runs before school-scoped routes because the Admin token
+    // may not contain schoolId yet.
     if (req.method === 'POST' && req.path === '/v1/admin/initialize-school-id') {
-      if (providerConfig.auth() !== 'firebase') {
-        res.status(403).json({ error: 'Firebase authentication is required' });
-        return;
-      }
-      const raw = String(req.headers.authorization || '');
-      if (!raw.startsWith('Bearer ')) {
-        res.status(401).json({ error: 'Bearer token required' });
-        return;
-      }
-      let decodedUid = '';
-      try {
-        const decoded = await getAuth().verifyIdToken(raw.slice(7), true);
-        decodedUid = decoded.uid;
-      } catch {
-        res.status(401).json({ error: 'Invalid or expired Firebase ID token. Refresh the session and try again.' });
+      if (providerConfig.auth() !== 'firebase' || principal.role !== 'admin') {
+        res.status(403).json({ error: 'Firebase school admin account required' });
         return;
       }
 
-      const schoolId = String(process.env.PUBLIC_SCHOOL_ID || 'mentor-driving-london');
+      const schoolId = 'mentor-driving-london';
       const store = await database();
-      const adminProfile = await store.get('users', decodedUid);
+      const adminProfile = await store.get('users', principal.uid);
+
       if (!adminProfile || adminProfile.active === false ||
           !['admin', 'location_admin'].includes(String(adminProfile.role || ''))) {
         res.status(403).json({ error: 'Active admin profile required' });
         return;
       }
+
       const publicSchool = await store.get('public_info', 'school');
       if (String(publicSchool?.schoolId || '') !== schoolId) {
         res.status(409).json({ error: 'Public school configuration does not match the target school ID' });
         return;
       }
+
       const currentSchoolId = String(adminProfile.schoolId || adminProfile.school_id || '');
       if (currentSchoolId && currentSchoolId !== schoolId) {
         res.status(409).json({ error: 'Admin profile already belongs to a different school' });
         return;
       }
-      const authUser = await getAuth().getUser(decodedUid);
+
+      const authUser = await getAuth().getUser(principal.uid);
       const existingClaims = authUser.customClaims || {};
       if (existingClaims.role && !['admin', 'location_admin'].includes(String(existingClaims.role))) {
         res.status(403).json({ error: 'Firebase account role is not admin' });
         return;
       }
-      await getAuth().setCustomUserClaims(decodedUid, {
+
+      await getAuth().setCustomUserClaims(principal.uid, {
         ...existingClaims,
         role: 'admin',
         schoolId,
       });
-      await store.update('users', decodedUid, {
+      await store.update('users', principal.uid, {
         schoolId,
         updatedAt: new Date().toISOString(),
       });
+
       res.status(200).json({
         success: true,
         message: 'Admin school ID initialized. Sign out and sign in again.',
@@ -352,8 +346,6 @@ export async function apiHandler(req: Request, res: Response): Promise<void> {
       });
       return;
     }
-
-    const principal = await authenticate(req);
 
     if (req.method === 'POST' && req.path === '/v1/storage/upload-image') {
       const purpose = String(req.headers['x-image-purpose'] || '');
@@ -408,9 +400,47 @@ export async function apiHandler(req: Request, res: Response): Promise<void> {
         const form = new FormData();
         form.set('api_key', apiKey); form.set('timestamp', String(timestamp)); form.set('folder', folder); form.set('public_id', publicId); form.set('type', type); form.set('signature', signature);
         form.set('file', new Blob([new Uint8Array(output)], { type: 'image/webp' }), 'image.webp');
-        const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: 'POST', body: form });
-        const result = await response.json() as { secure_url?: string };
-        if (!response.ok || !result.secure_url) { res.status(502).json({ error: 'Cloudinary image upload failed' }); return; }
+        let cloudinaryResponse: globalThis.Response;
+        try {
+          cloudinaryResponse = await fetch(
+            `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
+            { method: 'POST', body: form },
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          console.error('[Cloudinary] Network request failed:', message);
+          res.status(502).json({
+            error: 'Cloudinary connection failed. Check the API server logs.',
+          });
+          return;
+        }
+
+        const responseText = await cloudinaryResponse.text();
+        let result: { secure_url?: string; error?: { message?: string } } = {};
+        try {
+          result = JSON.parse(responseText) as {
+            secure_url?: string;
+            error?: { message?: string };
+          };
+        } catch {
+          // Keep an empty result when Cloudinary does not return JSON.
+        }
+
+        if (!cloudinaryResponse.ok || !result.secure_url) {
+          const details = String(
+            result.error?.message || `Cloudinary HTTP ${cloudinaryResponse.status}`,
+          ).slice(0, 300);
+          console.error('[Cloudinary] Upload failed:', {
+            status: cloudinaryResponse.status,
+            details,
+          });
+          res.status(502).json({
+            error: 'Cloudinary image upload failed',
+            details,
+          });
+          return;
+        }
+
         imageUrl = result.secure_url;
       } else { res.status(503).json({ error: 'Unsupported image storage provider' }); return; }
       res.status(201).json({ imageUrl, objectPath, format: 'webp', sizeBytes: output.length, width: (await sharp(output).metadata()).width, height: (await sharp(output).metadata()).height });

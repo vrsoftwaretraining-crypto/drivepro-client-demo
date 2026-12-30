@@ -28,6 +28,9 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
   late final TextEditingController _paidFee;
   late final TextEditingController _photoUrl;
 
+  Uint8List? _localPhotoBytes;
+  bool _photoUploading = false;
+
   @override
   void initState() {
     super.initState();
@@ -60,26 +63,121 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
   }
 
   Future<void> _uploadPhoto() async {
+    if (_photoUploading) return;
+
     try {
-      final url = await ProfilePhotoService.pickAndUpload(
+      final bytes = await ProfilePhotoService.pickImageBytes();
+      if (bytes == null || !mounted) return;
+
+      setState(() {
+        _localPhotoBytes = bytes;
+        _photoUploading = true;
+      });
+
+      final url = await ProfilePhotoService.uploadBytes(
+        bytes,
         folder: 'students',
         userId: widget.student?.id ??
             'pending-${DateTime.now().microsecondsSinceEpoch}',
       );
 
-      if (url != null && mounted) {
-        setState(() => _photoUrl.text = url);
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Photo upload failed: $e')),
-        );
-      }
+      if (!mounted) return;
+
+      setState(() {
+        _photoUrl.text = url;
+        _photoUploading = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Student photo uploaded successfully.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() => _photoUploading = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Photo upload failed: $error')),
+      );
     }
   }
 
+  Widget _photoPicker() {
+    return SizedBox(
+      width: 116,
+      child: Column(
+        children: [
+          Container(
+            width: 116,
+            height: 104,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.grey.shade400),
+              borderRadius: BorderRadius.circular(10),
+              color: Colors.grey.shade100,
+            ),
+            child: _localPhotoBytes != null
+                ? Image.memory(
+                    _localPhotoBytes!,
+                    width: 116,
+                    height: 104,
+                    fit: BoxFit.cover,
+                  )
+                : _photoUrl.text.trim().isNotEmpty
+                    ? Image.network(
+                        _photoUrl.text.trim(),
+                        width: 116,
+                        height: 104,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const Icon(
+                          Icons.broken_image_outlined,
+                          size: 36,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.person_outline,
+                        size: 42,
+                        color: Colors.grey,
+                      ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: 116,
+            child: OutlinedButton(
+              onPressed: _photoUploading ? null : _uploadPhoto,
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 9,
+                ),
+              ),
+              child: _photoUploading
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text(
+                      'Add Photo',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _save() {
+    if (_photoUploading) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please wait for photo upload to finish.'),
+        ),
+      );
+      return;
+    }
+
     if (!_formKey.currentState!.validate()) return;
 
     final total = double.tryParse(_totalFee.text.trim()) ?? 0;
@@ -200,11 +298,24 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _field(_name, 'Full name'),
-                    _field(
-                      _phone,
-                      'Phone number',
-                      keyboard: TextInputType.phone,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            children: [
+                              _field(_name, 'Full name'),
+                              _field(
+                                _phone,
+                                'Phone number',
+                                keyboard: TextInputType.phone,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        _photoPicker(),
+                      ],
                     ),
                     _field(
                       _email,
@@ -219,17 +330,6 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
                       'Total fee',
                       keyboard: const TextInputType.numberWithOptions(
                         decimal: true,
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: OutlinedButton.icon(
-                          onPressed: _uploadPhoto,
-                          icon: const Icon(Icons.add_a_photo_outlined),
-                          label: const Text('Add Photo'),
-                        ),
                       ),
                     ),
                     _field(
@@ -289,8 +389,7 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
 
           if ((label == 'Total fee' || label == 'Paid fee') &&
               value != null &&
-              (double.tryParse(value) == null ||
-                  double.parse(value) < 0)) {
+              (double.tryParse(value) == null || double.parse(value) < 0)) {
             return 'Enter a valid non-negative amount.';
           }
 
