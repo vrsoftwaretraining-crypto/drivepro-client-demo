@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../booking/data/public_catalog.dart';
@@ -20,7 +21,26 @@ class _PublicVehicleSectionState extends State<PublicVehicleSection> {
           if (!snapshot.hasData || snapshot.data!.vehicles.isEmpty) {
             return const SizedBox.shrink();
           }
-          final vehicles = snapshot.data!.vehicles;
+          final vehicles = [...snapshot.data!.vehicles]
+            ..sort((a, b) {
+              DateTime dateOf(Map<String, dynamic> item) {
+                final raw = item['createdAt'];
+                if (raw is Timestamp) return raw.toDate();
+                if (raw is DateTime) return raw;
+                if (raw is Map) {
+                  final seconds = raw['_seconds'] ?? raw['seconds'];
+                  if (seconds is num) {
+                    return DateTime.fromMillisecondsSinceEpoch(
+                      seconds.toInt() * 1000,
+                      isUtc: true,
+                    );
+                  }
+                }
+                return DateTime.tryParse(raw?.toString() ?? '') ?? DateTime(2000);
+              }
+              return dateOf(b).compareTo(dateOf(a));
+            });
+          final latestVehicles = vehicles.take(6).toList();
           final width = MediaQuery.sizeOf(context).width;
           final cardWidth = width >= 1050
               ? 310.0
@@ -65,7 +85,7 @@ class _PublicVehicleSectionState extends State<PublicVehicleSection> {
                   spacing: 16,
                   runSpacing: 16,
                   children: [
-                    for (final vehicle in vehicles)
+                    for (final vehicle in latestVehicles)
                       SizedBox(
                         width: cardWidth,
                         child: Card(

@@ -82,7 +82,7 @@ function allowed(principal, collection, method, id) {
     return ['students', 'payments', 'attendance', 'bookings', 'booking_requests', 'slot_bookings', 'lessons', 'certificates'].includes(collection)
         && method === 'GET' && (Boolean(id) || ['slot_bookings', 'attendance', 'schedule_slots', 'students', 'payments', 'lessons', 'reminders'].includes(collection));
 }
-async function deliverEventNotification(store, eventId, eventType, recipients, subject, message, metadata = {}) {
+async function deliverEventNotification(store, eventId, eventType, recipients, subject, message, metadata = {}, attachments = [], preflightErrors = []) {
     const prior = await store.get('notification_logs', eventId);
     if (prior?.status === 'sent')
         return;
@@ -92,7 +92,7 @@ async function deliverEventNotification(store, eventId, eventType, recipients, s
     const fromName = process.env.EMAIL_FROM_NAME || process.env.DRIVEPRO_MAIL_FROM_NAME || 'DrivePro Driving School';
     const smsProvider = (process.env.SMS_PROVIDER || process.env.DRIVEPRO_SMS_PROVIDER || 'twilio').toLowerCase();
     const smsApiKey = process.env.SMS_API_KEY || process.env.DRIVEPRO_SMS_API_KEY || '';
-    const errors = [];
+    const errors = [...preflightErrors];
     let emailSent = false;
     let smsSent = false;
     for (const recipient of recipients) {
@@ -106,23 +106,27 @@ async function deliverEventNotification(store, eventId, eventType, recipients, s
                 if (emailProvider === 'brevo') {
                     url ||= 'https://api.brevo.com/v3/smtp/email';
                     headers['api-key'] = emailKey;
-                    payload = { sender: { email: fromEmail, name: fromName }, to: [{ email: recipient.email }], subject, textContent: message };
+                    payload = { sender: { email: fromEmail, name: fromName }, to: [{ email: recipient.email }], subject, textContent: message,
+                        ...(attachments.length ? { attachment: attachments.map(a => ({ name: a.name, content: a.content })) } : {}) };
                 }
                 else if (emailProvider === 'sendgrid') {
                     url ||= 'https://api.sendgrid.com/v3/mail/send';
                     headers.Authorization = `Bearer ${emailKey}`;
-                    payload = { personalizations: [{ to: [{ email: recipient.email }] }], from: { email: fromEmail, name: fromName }, subject, content: [{ type: 'text/plain', value: message }] };
+                    payload = { personalizations: [{ to: [{ email: recipient.email }] }], from: { email: fromEmail, name: fromName }, subject, content: [{ type: 'text/plain', value: message }],
+                        ...(attachments.length ? { attachments: attachments.map(a => ({ content: a.content, type: a.type, filename: a.name, disposition: 'attachment' })) } : {}) };
                 }
                 else if (emailProvider === 'resend') {
                     url ||= 'https://api.resend.com/emails';
                     headers.Authorization = `Bearer ${emailKey}`;
-                    payload = { from: `${fromName} <${fromEmail}>`, to: [recipient.email], subject, text: message };
+                    payload = { from: `${fromName} <${fromEmail}>`, to: [recipient.email], subject, text: message,
+                        ...(attachments.length ? { attachments: attachments.map(a => ({ filename: a.name, content: a.content })) } : {}) };
                 }
                 else {
                     if (!url)
                         throw new Error('EMAIL_API_URL is required for generic_rest email');
                     headers.Authorization = `Bearer ${emailKey}`;
-                    payload = { from: { email: fromEmail, name: fromName }, to: recipient.email, subject, text: message };
+                    payload = { from: { email: fromEmail, name: fromName }, to: recipient.email, subject, text: message,
+                        ...(attachments.length ? { attachments: attachments.map(a => ({ filename: a.name, content: a.content, type: a.type })) } : {}) };
                 }
                 if (!url.startsWith('https://'))
                     throw new Error('Email provider URL must use HTTPS');
@@ -170,6 +174,45 @@ async function deliverEventNotification(store, eventId, eventType, recipients, s
         await store.update('notification_logs', eventId, logData);
     else
         await store.create('notification_logs', logData, eventId);
+}
+async function readPrivateCertificate(objectPath, fileName) {
+    if (!objectPath.startsWith('drivepro/') || objectPath.includes('..')) {
+        throw new Error('Invalid private certificate object path');
+    }
+    if (config_1.providerConfig.storage() === 'firebase_storage') {
+        const [bytes] = await (0, storage_1.getStorage)().bucket(process.env.FIREBASE_STORAGE_BUCKET || undefined).file(objectPath).download();
+        return bytes;
+    }
+    if (config_1.providerConfig.storage() === 's3') {
+        const response = await fetch((0, s3_storage_1.presignS3Object)('GET', objectPath, 300));
+        if (!response.ok)
+            throw new Error(`Certificate storage returned HTTP ${response.status}`);
+        return Buffer.from(await response.arrayBuffer());
+    }
+    if (config_1.providerConfig.storage() === 'cloudinary') {
+        const cloudName = process.env.CLOUDINARY_CLOUD_NAME || '';
+        const apiKey = process.env.CLOUDINARY_API_KEY || '';
+        const apiSecret = process.env.CLOUDINARY_API_SECRET || '';
+        if (!cloudName || !apiKey || !apiSecret)
+            throw new Error('Cloudinary certificate delivery is not configured');
+        const format = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : 'pdf';
+        const publicId = objectPath.replace(/\.[^.]+$/, '');
+        const timestamp = Math.floor(Date.now() / 1000);
+        const expiresAt = timestamp + 300;
+        const params = { attachment: true, expires_at: expiresAt, format, public_id: publicId, timestamp, type: 'authenticated' };
+        const canonical = Object.entries(params).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `${key}=${value}`).join('&');
+        const signature = (0, node_crypto_1.createHash)('sha1').update(canonical + apiSecret).digest('hex');
+        const url = new URL(`https://api.cloudinary.com/v1_1/${cloudName}/raw/download`);
+        for (const [key, value] of Object.entries(params))
+            url.searchParams.set(key, String(value));
+        url.searchParams.set('api_key', apiKey);
+        url.searchParams.set('signature', signature);
+        const response = await fetch(url);
+        if (!response.ok)
+            throw new Error(`Cloudinary certificate download returned HTTP ${response.status}`);
+        return Buffer.from(await response.arrayBuffer());
+    }
+    throw new Error(`Unsupported certificate storage provider: ${config_1.providerConfig.storage()}`);
 }
 function safePayload(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -294,6 +337,37 @@ async function apiHandler(req, res) {
             res.status(503).json({
                 error: 'Public occupied slots unavailable',
             });
+        }
+        return;
+    }
+    // Public, non-sensitive schedule slots used by the landing page and booking board.
+    // Keep this separate from the authenticated admin/student schedule endpoint.
+    if (req.method === 'GET' && req.path === '/v1/public/schedule-slots') {
+        try {
+            const store = await database();
+            const rows = await store.list('schedule_slots', { limit: 500 });
+            const now = Date.now();
+            const startMillis = (value) => {
+                if (value instanceof Date)
+                    return value.getTime();
+                if (value && typeof value === 'object' && 'toDate' in value && typeof value.toDate === 'function') {
+                    return value.toDate().getTime();
+                }
+                return new Date(String(value || '')).getTime();
+            };
+            const slots = rows
+                .filter(row => {
+                const status = String(row.data.status || 'available');
+                const start = startMillis(row.data.startAt);
+                return status !== 'cancelled' && Number.isFinite(start) && start > now;
+            })
+                .sort((a, b) => startMillis(a.data.startAt) - startMillis(b.data.startAt))
+                .map(row => ({ ...row.data, id: row.id, startAt: new Date(startMillis(row.data.startAt)).toISOString() }));
+            res.status(200).json({ data: slots });
+        }
+        catch (error) {
+            console.error('[DrivePro Public Schedule] Failed:', error);
+            res.status(503).json({ error: 'Public schedule is temporarily unavailable' });
         }
         return;
     }
@@ -518,8 +592,8 @@ async function apiHandler(req, res) {
                     res.status(415).json({ error: 'Only JPG, PNG and WebP images are supported' });
                     return;
                 }
-                const maxDimension = ['student-profile', 'instructor-profile', 'school-logo'].includes(purpose) ? 800 : 1600;
-                output = await image.rotate().resize({ width: maxDimension, height: maxDimension, fit: 'inside', withoutEnlargement: true }).webp({ quality: 80, effort: 4 }).toBuffer();
+                const maxDimension = ['student-profile', 'instructor-profile', 'school-logo'].includes(purpose) ? 800 : 1280;
+                output = await image.rotate().resize({ width: maxDimension, height: maxDimension, fit: 'inside', withoutEnlargement: true }).webp({ quality: 80, effort: 2 }).toBuffer();
             }
             catch (error) {
                 res.status(400).json({ error: 'The selected file is not a valid supported image' });
@@ -949,7 +1023,7 @@ async function apiHandler(req, res) {
                 const requestId = String(payload.bookingRequestId || '');
                 const profile = { userId: uid, studentUserId: uid, name, email, phone: normalizedPhone,
                     course: String(extra.course || booking.course || ''), totalFee: Number(extra.totalFee || 0), paidFee: 0,
-                    active: payload.activate === true, locationId, createdAt: new Date().toISOString() };
+                    photoUrl: String(extra.photoUrl || ''), active: payload.activate === true, locationId, createdAt: new Date().toISOString() };
                 await store.create('students', profile, uid);
                 await deliverEventNotification(store, `student_registered_${uid}`, 'student_registration', [{ email, phone: normalizedPhone }], 'Welcome to DrivePro Driving School', `Hello ${name}, your student registration is complete.`);
                 if (requestId)
@@ -1674,12 +1748,27 @@ async function apiHandler(req, res) {
             }
             else if (collection === 'vehicles') {
                 const { registrationNumber, makeModel, transmission, fuelType, photoUrl, active } = data;
-                await store.create('public_vehicles', { registrationNumber, makeModel, transmission, fuelType, photoUrl, active, locationId: data.locationId || '' }, createdId);
+                await store.create('public_vehicles', { registrationNumber, makeModel, transmission, fuelType, photoUrl, active, locationId: data.locationId || '', createdAt: data.createdAt || new Date().toISOString() }, createdId);
             }
             if (collection === 'certificates') {
                 const student = await store.get('students', String(data.studentId));
-                if (student)
-                    await deliverEventNotification(store, `course_completed_certificate_${createdId}`, 'course_completed', [{ email: String(student.email || ''), phone: String(student.phone || '') }], 'Your DrivePro course completion certificate is ready', `Congratulations ${String(student.name || 'Student')}! Your ${String(student.course || 'driving course')} certificate has been issued. Sign in to your DrivePro account to access it securely.`, { certificateId: createdId, studentId: String(data.studentId) });
+                if (student) {
+                    const school = await store.get('public_info', 'school');
+                    const schoolName = String(school?.name || 'DrivePro Driving School');
+                    const certificateName = String(data.fileName || 'course-completion.pdf');
+                    let attachments = [];
+                    let attachmentError = '';
+                    try {
+                        const bytes = await readPrivateCertificate(String(data.objectPath || ''), certificateName);
+                        attachments = [{ name: certificateName, content: bytes.toString('base64'), type: 'application/pdf' }];
+                    }
+                    catch (error) {
+                        attachmentError = String(error).slice(0, 180);
+                        console.error('[DrivePro Certificate Email] Attachment could not be loaded', { certificateId: createdId, error: attachmentError });
+                    }
+                    const message = `Dear ${String(student.name || 'Student')},\n\nCongratulations! You have successfully completed ${String(student.course || 'your driving course')} at ${schoolName}. Your course completion certificate is attached to this email.\n\nRegards,\n${schoolName}`;
+                    await deliverEventNotification(store, `course_completed_certificate_${createdId}`, 'course_completed', [{ email: attachmentError ? '' : String(student.email || ''), phone: String(student.phone || '') }], `Course completed — ${schoolName}`, message, { certificateId: createdId, studentId: String(data.studentId), schoolName, course: String(student.course || ''), attachmentError }, attachments, attachmentError ? [`email:certificate attachment unavailable: ${attachmentError}`] : []);
+                }
             }
             {
                 if (collection === 'students') {
@@ -1756,7 +1845,6 @@ async function apiHandler(req, res) {
             }
             if (collection === 'students') {
                 const after = await store.get('students', id);
-                const certificateUrl = String(after?.certificateUrl || after?.certificateDownloadUrl || '');
                 const previousInstructor = String(existing.assignedInstructorId || '');
                 const assignedInstructor = String(after?.assignedInstructorId || '');
                 if (assignedInstructor && assignedInstructor !== previousInstructor) {
@@ -1766,10 +1854,6 @@ async function apiHandler(req, res) {
                         { email: String(instructor?.email || ''), phone: String(instructor?.phone || '') },
                         { email: String(after?.email || ''), phone: String(after?.phone || '') },
                     ].filter(r => r.email || r.phone), 'A student has been assigned to you', assignmentMessage, { studentId: id, instructorId: assignedInstructor });
-                }
-                if (after?.courseCompleted === true && existing.courseCompleted !== true) {
-                    const message = `Congratulations ${String(after?.name || 'Student')}! You have completed ${String(after?.course || 'your driving course')}.${certificateUrl ? ` Your certificate is available at: ${certificateUrl}` : ' Your school will issue your certificate shortly.'}`;
-                    await deliverEventNotification(store, `course_completed_${id}`, 'course_completed', [{ email: String(after?.email || ''), phone: String(after?.phone || '') }], 'Congratulations — course completed', message, { studentId: id, certificateUrl });
                 }
             }
             res.status(204).end();
@@ -1782,6 +1866,10 @@ async function apiHandler(req, res) {
                 return;
             }
             await store.remove(collection, id);
+            if (collection === 'vehicles')
+                await store.remove('public_vehicles', id);
+            if (collection === 'instructors')
+                await store.remove('public_instructors', id);
             res.status(204).end();
             return;
         }

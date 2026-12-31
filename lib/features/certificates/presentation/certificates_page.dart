@@ -233,6 +233,13 @@ class CertificatesPage extends ConsumerWidget {
         return;
       }
 
+      final schoolResult = await DriveProApi.instance.publicGet('/v1/public/school');
+      final schoolData = schoolResult['school'] is Map
+          ? Map<String, dynamic>.from(schoolResult['school'] as Map)
+          : <String, dynamic>{};
+      final schoolName = (schoolData['name'] as String? ?? '').trim().isEmpty
+          ? 'DrivePro Driving School'
+          : (schoolData['name'] as String).trim();
       final issueDate = DateFormat.yMMMMd().format(DateTime.now());
       final document = pw.Document();
 
@@ -249,7 +256,7 @@ class CertificatesPage extends ConsumerWidget {
               mainAxisAlignment: pw.MainAxisAlignment.center,
               children: [
                 pw.Text(
-                  'DRIVING SCHOOL',
+                  schoolName.toUpperCase(),
                   style: const pw.TextStyle(
                     fontSize: 14,
                     letterSpacing: 3,

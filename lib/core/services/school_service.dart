@@ -77,7 +77,7 @@ class SchoolService {
         if (raw is! List) return <Map<String, dynamic>>[];
         return parseOccupied(raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
       }
-      return Stream.periodic(const Duration(seconds: 20)).asyncMap((_) => load()).startWithFuture(load());
+      return Stream<List<Map<String, dynamic>>>.fromFuture(load());
     }
     return _db
         .collection('booking_slots')
@@ -490,6 +490,7 @@ class SchoolService {
         'course': extra['course'] ?? r['course'] ?? 'Driving course',
         'totalFee': extra['totalFee'] ?? 0,
         'paidFee': extra['paidFee'] ?? 0,
+        'photoUrl': extra['photoUrl'] ?? '',
         'active': activate,
         'bookingRequestId': bookingRequestId,
         'assignedInstructorId': r['instructorId'] ?? '',

@@ -88,9 +88,6 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
         _photoUploading = false;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Student photo uploaded successfully.')),
-      );
     } catch (error) {
       if (!mounted) return;
 

@@ -75,6 +75,21 @@ class InstructorsPage extends ConsumerWidget {
       } else {
         await repository.update(result);
         ref.invalidate(instructorsProvider);
+        if (context.mounted) {
+          await showDialog<void>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('Instructor saved'),
+              content: Text('${result.name} details have been saved.'),
+              actions: [
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+          );
+        }
       }
     } catch (error) {
       if (context.mounted) {
@@ -434,9 +449,6 @@ class _InstructorFormDialogState extends State<_InstructorFormDialog> {
         _photoUploading = false;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Photo uploaded successfully.')),
-      );
     } catch (e) {
       if (!mounted) return;
 

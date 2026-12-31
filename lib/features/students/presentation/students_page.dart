@@ -50,6 +50,7 @@ class _StudentsPageState extends ConsumerState<StudentsPage> {
           'course': student.course.trim(),
           'totalFee': student.totalFee,
           'paidFee': student.paidFee,
+          'photoUrl': student.photoUrl,
         },
       );
       if (!mounted) return;
@@ -75,6 +76,20 @@ class _StudentsPageState extends ConsumerState<StudentsPage> {
     try {
       await ref.read(studentRepositoryProvider).updateStudent(updated);
       ref.invalidate(studentsProvider);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Student saved'),
+          content: Text('${updated.name} details have been saved.'),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
     } catch (error) {
       if (mounted) _showError('Unable to update student: $error');
     }

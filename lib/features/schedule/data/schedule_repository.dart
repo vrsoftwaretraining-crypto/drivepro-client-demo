@@ -39,9 +39,17 @@ class ScheduleRepository {
   /// Public + student view: every future slot (the screen hides cancelled ones).
   Stream<List<ScheduleSlot>> watchUpcoming() {
     if (DriveProApi.instance.enabled) return ApiPollingStream.periodic(() async {
-      final rows = await DriveProApi.instance.list('schedule_slots', limit: 500);
+      final result = await DriveProApi.instance.publicGet('/v1/public/schedule-slots');
+      final raw = result['data'];
+      final rows = raw is List
+          ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : <Map<String, dynamic>>[];
       final now = DateTime.now();
-      final list = rows.map((e) => ScheduleSlot.fromMap('${e['id'] ?? ''}', e)).where((e) => e.startAt.isAfter(now)).toList()..sort((a,b) => a.startAt.compareTo(b.startAt));
+      final list = rows
+          .map((e) => ScheduleSlot.fromMap('${e['id'] ?? ''}', e))
+          .where((e) => e.startAt.isAfter(now) && e.status != 'cancelled')
+          .toList()
+        ..sort((a, b) => a.startAt.compareTo(b.startAt));
       return list;
     });
     return _slots

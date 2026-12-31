@@ -10,9 +10,14 @@ import '../../../core/services/admin_service.dart';
 import '../../../core/services/backend.dart';
 import '../../../core/services/profile_photo_service.dart';
 
-class SuccessStoriesPage extends StatelessWidget {
+class SuccessStoriesPage extends StatefulWidget {
   const SuccessStoriesPage({super.key});
 
+  @override
+  State<SuccessStoriesPage> createState() => _SuccessStoriesPageState();
+}
+
+class _SuccessStoriesPageState extends State<SuccessStoriesPage> {
   Future<void> _edit(
     BuildContext context, [
     Map<String, dynamic>? current,
@@ -318,6 +323,7 @@ class SuccessStoriesPage extends StatelessWidget {
           });
         }
       }
+      if (mounted) setState(() {});
     }
 
     name.dispose();
@@ -425,6 +431,7 @@ class SuccessStoriesPage extends StatelessWidget {
                                   .doc('${story['id']}')
                                   .delete();
                             }
+                            if (mounted) setState(() {});
                           }
                         }
                       },

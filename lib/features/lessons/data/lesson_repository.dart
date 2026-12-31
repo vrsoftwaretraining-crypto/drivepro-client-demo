@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // Developed by @Ramana Code Softwares
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -5,7 +7,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/models/lesson.dart';
 import '../../../core/network/drivepro_api.dart';
 import '../../../core/config/provider_config.dart';
-import 'dart:async';
 
 class LessonRepository {
   LessonRepository(this._db, {this.locationId, this.userId, this.role});
@@ -20,8 +21,7 @@ class LessonRepository {
 
   Stream<List<DrivingLesson>> watchLessons() {
     if (ProviderConfig.hasApi) {
-      return Stream.periodic(const Duration(seconds: 20))
-          .asyncMap((_) => _loadApiLessons()).startWithFuture(_loadApiLessons());
+      return Stream<List<DrivingLesson>>.fromFuture(_loadApiLessons());
     }
     Query<Map<String, dynamic>> q = _collection;
     if (role == 'instructor' && userId != null) {

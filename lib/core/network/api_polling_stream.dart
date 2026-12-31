@@ -1,14 +1,11 @@
 import 'dart:async';
 
-/// REST replacement for Firestore snapshot streams in API-only deployments.
-/// Polling is intentionally bounded and errors are surfaced to StreamBuilder.
+/// Loads API-backed records once. Firestore-backed deployments continue to use
+/// document snapshots; API-backed screens refresh only when their owning
+/// provider is invalidated after a successful write or an explicit refresh.
 class ApiPollingStream {
   ApiPollingStream._();
 
-  static Stream<T> periodic<T>(Future<T> Function() load, {Duration interval = const Duration(seconds: 15)}) async* {
-    while (true) {
-      yield await load();
-      await Future<void>.delayed(interval);
-    }
-  }
+  static Stream<T> periodic<T>(Future<T> Function() load) =>
+      Stream<T>.fromFuture(load());
 }

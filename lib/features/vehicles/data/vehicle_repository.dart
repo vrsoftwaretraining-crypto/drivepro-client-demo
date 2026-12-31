@@ -55,7 +55,10 @@ class VehicleRepository {
       'locationId': locationId ?? '',
       'createdAt': FieldValue.serverTimestamp(),
     });
-    batch.set(_db.collection('public_vehicles').doc(ref.id), _public(vehicle));
+    batch.set(_db.collection('public_vehicles').doc(ref.id), {
+      ..._public(vehicle),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
     await batch.commit();
   }
 
@@ -66,6 +69,18 @@ class VehicleRepository {
     batch.update(_collection.doc(vehicle.id), vehicle.toMap());
     batch.set(_db.collection('public_vehicles').doc(vehicle.id), _public(vehicle),
         SetOptions(merge: true));
+    await batch.commit();
+  }
+
+  Future<void> delete(String id) async {
+    if (id.trim().isEmpty) throw ArgumentError('Vehicle ID is required.');
+    if (DriveProApi.instance.enabled) {
+      await DriveProApi.instance.delete('/v1/vehicles/${Uri.encodeComponent(id)}');
+      return;
+    }
+    final batch = _db.batch();
+    batch.delete(_collection.doc(id));
+    batch.delete(_db.collection('public_vehicles').doc(id));
     await batch.commit();
   }
 

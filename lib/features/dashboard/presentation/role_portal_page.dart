@@ -350,7 +350,14 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
                       title: 'My Certificates',
                       stream: _watchMyCertificates(uid),
                       empty: 'No certificates have been issued to your account yet.',
-                      builder: (docs) => Column(
+                      builder: (docs) {
+                        if (docs.isEmpty || docs.first['__state'] == 'no_course') {
+                          return const Text('No course completed yet.');
+                        }
+                        if (docs.first['__state'] == 'no_certificates') {
+                          return const Text('No certificates have been issued yet.');
+                        }
+                        return Column(
                         children: docs.map((data) {
                           final certificateId = (data['id'] ?? '').toString();
                           final fileName = (data['fileName'] ??
@@ -398,7 +405,8 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
                             ),
                           );
                         }).toList(),
-                      ),
+                      );
+                      },
                     ),
                 ] else ...[
                   if (_selectedIndex == 2)
@@ -834,29 +842,39 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
   }
 
   Stream<List<Map<String, dynamic>>> _watchMyCertificates(String uid) {
-    if (ProviderConfig.hasApi) {
-      return ApiPollingStream.periodic(() async {
-        // The API applies the ownership filter on the server using the
-        // authenticated student's linked student record.
-        return DriveProApi.instance.list('certificates', limit: 500);
-      });
-    }
+    Future<List<Map<String, dynamic>>> load() async {
+      if (ProviderConfig.hasApi) {
+        // Both endpoints are server-scoped to the authenticated student.
+        final students = await DriveProApi.instance.list('students', limit: 100);
+        final completed = students.where((row) => row['courseCompleted'] == true).toList();
+        if (completed.isEmpty) return [{'__state': 'no_course'}];
+        final certificates = await DriveProApi.instance.list('certificates', limit: 200);
+        if (certificates.isEmpty) return [{'__state': 'no_certificates'}];
+        final completedIds = completed.map((row) => '${row['id'] ?? ''}').toSet();
+        final owned = certificates.where((row) => completedIds.contains('${row['studentId'] ?? ''}')).toList();
+        return owned.isEmpty ? [{'__state': 'no_certificates'}] : owned;
+      }
 
-    return Backend.firestore
-        .collection('students')
-        .where('userId', isEqualTo: uid)
-        .snapshots()
-        .asyncMap((students) async {
-      final studentIds = students.docs.map((doc) => doc.id).toList();
-      if (studentIds.isEmpty) return <Map<String, dynamic>>[];
+      final students = await Backend.firestore
+          .collection('students')
+          .where('userId', isEqualTo: uid)
+          .get();
+      final completedIds = students.docs
+          .where((doc) => doc.data()['courseCompleted'] == true)
+          .map((doc) => doc.id)
+          .toList();
+      if (completedIds.isEmpty) return [{'__state': 'no_course'}];
       final certificates = await Backend.firestore
           .collection('certificates')
-          .where('studentId', whereIn: studentIds.take(30).toList())
+          .where('studentId', whereIn: completedIds.take(30).toList())
           .get();
+      if (certificates.docs.isEmpty) return [{'__state': 'no_certificates'}];
       return certificates.docs
           .map((doc) => <String, dynamic>{'id': doc.id, ...doc.data()})
           .toList();
-    });
+    }
+
+    return ApiPollingStream.periodic(load);
   }
 
   Future<void> _openStudentCertificate(

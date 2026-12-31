@@ -124,13 +124,6 @@ class VehiclesPage extends ConsumerWidget {
                                   uploadingPhoto = false;
                                 });
 
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Vehicle image uploaded successfully.',
-                                    ),
-                                  ),
-                                );
                               } catch (error) {
                                 if (context.mounted) {
                                   setDialogState(
@@ -348,6 +341,21 @@ class VehiclesPage extends ConsumerWidget {
       }
 
       ref.invalidate(vehiclesProvider);
+      if (context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(current == null ? 'Vehicle saved' : 'Vehicle updated'),
+            content: Text('${result.registrationNumber} details have been saved.'),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      }
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -496,6 +504,30 @@ class VehiclesPage extends ConsumerWidget {
                                   .archive(vehicle.id);
 
                               ref.invalidate(vehiclesProvider);
+                            } else if (value == 'delete') {
+                              final confirmed = await showDialog<bool>(
+                                context: context,
+                                builder: (dialogContext) => AlertDialog(
+                                  title: const Text('Delete vehicle?'),
+                                  content: Text(
+                                    'Permanently delete ${vehicle.registrationNumber}? This cannot be undone.',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(dialogContext, false),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () => Navigator.pop(dialogContext, true),
+                                      child: const Text('Delete'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed == true) {
+                                await ref.read(vehicleRepositoryProvider).delete(vehicle.id);
+                                ref.invalidate(vehiclesProvider);
+                              }
                             } else if (value == 'restore') {
                               await ref
                                   .read(vehicleRepositoryProvider)
@@ -530,6 +562,10 @@ class VehiclesPage extends ConsumerWidget {
                             PopupMenuItem(
                               value: 'restore',
                               child: Text('Restore'),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text('Delete permanently'),
                             ),
                           ],
                         )

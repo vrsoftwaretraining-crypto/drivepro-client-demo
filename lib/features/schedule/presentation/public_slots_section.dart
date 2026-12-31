@@ -25,7 +25,7 @@ class PublicSlotsSection extends StatelessWidget {
               Text('Available driving slots', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Color(0xFF2C2430))),
               SizedBox(height: 6),
               Text(
-                'Pick your location, choose a time and book. Slots update live, and the school confirms your booking.',
+                'Pick your location, choose a time and submit a booking request. The school confirms your booking.',
                 style: TextStyle(fontSize: 15, color: Color(0xFF5A4F5E)),
               ),
               SizedBox(height: 20),
