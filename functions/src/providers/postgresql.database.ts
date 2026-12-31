@@ -24,14 +24,48 @@ export class PostgreSqlDatabaseProvider implements DatabaseProvider {
     return r.rowCount ? { ...(r.rows[0].data as JsonMap), id: r.rows[0].id } : null;
   }
   async list(collection: string, query: RecordQuery) {
-    const sortColumn = query.sortBy ? `data->>'${query.sortBy}'` : 'updated_at';
+    const sortColumn = query.sortBy
+      ? `data->>'${query.sortBy}'`
+      : 'updated_at';
+
     const sortDirection = query.sortDirection === 'asc' ? 'ASC' : 'DESC';
-    const r = await this.pool.query(`SELECT id,data FROM drivepro_records WHERE collection=$1
-      AND ($2::text IS NULL OR owner_id=$2) AND ($3::text IS NULL OR data->>'locationId'=$3)
-      AND (NOT $6::boolean OR data->>'active'='true')
-      ORDER BY ${sortColumn} ${sortDirection} NULLS LAST, id ASC LIMIT $4 OFFSET $5`, [collection, query.ownerId || null, query.locationId || null, Math.min(Math.max(query.limit || 100,1),500), Math.max(0, Math.floor(query.offset || 0)), query.activeOnly === true]);
-    return r.rows.map((row: { id: string; data: JsonMap }) => ({ id: row.id, data: row.data }));
+
+    const hasDateRange = Boolean(query.startAtFrom && query.startAtTo);
+
+    const r = await this.pool.query(
+      `SELECT id, data FROM drivepro_records
+       WHERE collection = $1
+         AND ($2::text IS NULL OR owner_id = $2)
+         AND ($3::text IS NULL OR data->>'locationId' = $3)
+         AND (NOT $6::boolean OR data->>'active' = 'true')
+         AND (
+           NOT $7::boolean
+           OR (
+             data->>'startAt' >= $8
+             AND data->>'startAt' < $9
+           )
+         )
+       ORDER BY ${sortColumn} ${sortDirection} NULLS LAST, id ASC
+       LIMIT $4 OFFSET $5`,
+      [
+        collection,
+        query.ownerId || null,
+        query.locationId || null,
+        Math.min(Math.max(query.limit || 100, 1), 500),
+        Math.max(0, Math.floor(query.offset || 0)),
+        query.activeOnly === true,
+        hasDateRange,
+        query.startAtFrom || null,
+        query.startAtTo || null,
+      ],
+    );
+
+    return r.rows.map((row: { id: string; data: JsonMap }) => ({
+      id: row.id,
+      data: row.data,
+    }));
   }
+
   async create(collection: string, data: JsonMap, id?: string) {
     const recordId = id || crypto.randomUUID();
     const now = new Date().toISOString();

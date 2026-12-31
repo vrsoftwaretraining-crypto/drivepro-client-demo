@@ -203,14 +203,111 @@ export async function apiHandler(req: Request, res: Response): Promise<void> {
     res.status(302).end();
     return;
   }
-  if (req.method === 'GET' && req.path === '/v1/public/catalog') {
+    // Lightweight public school profile. Reads only one public document.
+  if (req.method === 'GET' && req.path === '/v1/public/school') {
     try {
       const store = await database();
-      const [vehicles, instructors, school, legacyOccupied, requests, scheduleSlots] = await Promise.all([
-        store.list('public_vehicles', { limit: 200 }), store.list('public_instructors', { limit: 200 }),
-        store.get('public_info', 'school'), store.list('booking_slots', { limit: 500 }),
-        store.list('booking_requests', { limit: 500 }), store.list('schedule_slots', { limit: 500 }),
+      const school = await store.get('public_info', 'school');
+      res.status(200).json({ school: school || {} });
+    } catch (error) {
+      console.error('[DrivePro Public School] Failed:', error);
+      res.status(503).json({
+        error: 'Public school profile unavailable',
+      });
+    }
+    return;
+  }
+    // Lightweight public occupied slots. Avoid loading the full catalogue every 20 seconds.
+
+  if (req.method === 'GET' && req.path === '/v1/public/occupied') {
+    try {
+      const store = await database();
+
+      // Include a safe timezone buffer around the 14-day booking calendar.
+      const now = new Date();
+      const fromDate = new Date(now);
+      fromDate.setUTCDate(fromDate.getUTCDate() - 2);
+
+      const toDate = new Date(now);
+      toDate.setUTCDate(toDate.getUTCDate() + 16);
+
+      const dateRange = {
+        startAtFrom: fromDate.toISOString(),
+        startAtTo: toDate.toISOString(),
+      };
+
+      const [legacyOccupied, requests, scheduleSlots] = await Promise.all([
+        store.list('booking_slots', {
+          ...dateRange,
+          limit: 500,
+        }),
+        store.list('booking_requests', {
+          ...dateRange,
+          limit: 500,
+        }),
+        store.list('schedule_slots', {
+          ...dateRange,
+          limit: 500,
+        }),
       ]);
+
+      const confirmed = new Set(
+        requests
+          .filter(x => x.data.status === 'confirmed')
+          .map(x => x.id),
+      );
+
+      res.status(200).json({
+        occupied: [
+          ...legacyOccupied.map(x => ({
+            ...x.data,
+            id: x.id,
+            confirmed: confirmed.has(
+              String(x.data.bookingRequestId || ''),
+            ),
+          })),
+          ...scheduleSlots
+            .filter(x => x.data.status === 'booked')
+            .map(x => ({
+              ...x.data,
+              id: x.id,
+              source: 'schedule',
+              confirmed: true,
+            })),
+        ],
+      });
+    } catch (error) {
+      console.error('[DrivePro Public Occupied] Failed:', error);
+      res.status(503).json({
+        error: 'Public occupied slots unavailable',
+      });
+    }
+    return;
+  }
+  if (req.method === 'GET' && req.path === '/v1/public/catalog') {
+    try {
+     const store = await database();
+
+const now = new Date();
+const fromDate = new Date(now);
+fromDate.setUTCDate(fromDate.getUTCDate() - 2);
+
+const toDate = new Date(now);
+toDate.setUTCDate(toDate.getUTCDate() + 16);
+
+const dateRange = {
+  startAtFrom: fromDate.toISOString(),
+  startAtTo: toDate.toISOString(),
+};
+
+const [vehicles, instructors, school, legacyOccupied, requests, scheduleSlots] = await Promise.all([
+  store.list('public_vehicles', { limit: 200 }),
+  store.list('public_instructors', { limit: 200 }),
+  store.get('public_info', 'school'),
+  store.list('booking_slots', { ...dateRange, limit: 500 }),
+  store.list('booking_requests', { ...dateRange, limit: 500 }),
+  store.list('schedule_slots', { ...dateRange, limit: 500 }),
+]);
       const confirmed = new Set(requests.filter(x => x.data.status === 'confirmed').map(x => x.id));
       res.status(200).json({ vehicles: vehicles.filter(x => x.data.active === true),
         instructors: instructors.filter(x => x.data.active === true), school: school || {},
@@ -1007,7 +1104,21 @@ export async function apiHandler(req: Request, res: Response): Promise<void> {
     }
     if (req.method === 'GET') {
       const limit = Math.min(Math.max(Number(req.query.limit || 100), 1), 500);
-      const rows = await store.list(collection, { locationId: principal.locationId || undefined, limit });
+
+const requestedLocationId =
+  typeof req.query.locationId === 'string'
+    ? req.query.locationId.trim()
+    : '';
+
+const effectiveLocationId =
+  principal.locationId ||
+  (principal.role === 'admin'
+    ? (requestedLocationId || undefined)
+    : undefined);
+const rows = await store.list(collection, {
+  locationId: effectiveLocationId,
+  limit,
+});
       if (principal.role === 'admin') { res.status(200).json(rows); return; }
       if (principal.role === 'instructor' && ['lessons','attendance','schedule_slots','slot_bookings','students','instructors','instructor_payouts'].includes(collection)) {
         const scoped = rows.filter(row => {

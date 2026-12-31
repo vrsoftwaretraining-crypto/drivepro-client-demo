@@ -4,6 +4,8 @@ export interface RecordQuery {
   id?: string;
   ownerId?: string;
   locationId?: string;
+   startAtFrom?: string;
+  startAtTo?: string;
   limit?: number;
   offset?: number;
   activeOnly?: boolean;

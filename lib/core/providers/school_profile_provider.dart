@@ -11,7 +11,7 @@ import '../network/api_polling_stream.dart';
 final schoolProfileProvider = StreamProvider<Map<String, dynamic>>((ref) {
   if (ProviderConfig.hasApi) {
     return ApiPollingStream.periodic(() async {
-      final result = await DriveProApi.instance.publicGet('/v1/public/catalog');
+      final result = await DriveProApi.instance.publicGet('/v1/public/school');
       return result['school'] is Map ? Map<String, dynamic>.from(result['school'] as Map) : <String, dynamic>{};
     });
   }

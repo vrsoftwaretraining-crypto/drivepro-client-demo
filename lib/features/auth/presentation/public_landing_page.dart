@@ -219,7 +219,7 @@ class _PublicLandingPageState extends State<PublicLandingPage> {
     if (ProviderConfig.hasApi) {
       return ApiPollingStream.periodic(() async {
         final result =
-            await DriveProApi.instance.publicGet('/v1/public/catalog');
+            await DriveProApi.instance.publicGet('/v1/public/school');
         return result['school'] is Map
             ? Map<String, dynamic>.from(result['school'] as Map)
             : <String, dynamic>{};

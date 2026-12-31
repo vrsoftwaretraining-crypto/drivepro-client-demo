@@ -96,7 +96,7 @@ class _SlotSettingsPageState extends ConsumerState<SlotSettingsPage> {
   Widget build(BuildContext context) {
     final docRef = ProviderConfig.hasApi ? null : _docRef();
     final Stream<Map<String,dynamic>> stream = ProviderConfig.hasApi
-        ? ApiPollingStream.periodic(() async { final result = await DriveProApi.instance.publicGet('/v1/public/catalog'); return result['school'] is Map ? Map<String,dynamic>.from(result['school'] as Map) : <String,dynamic>{}; })
+        ? ApiPollingStream.periodic(() async { final result = await DriveProApi.instance.publicGet('/v1/public/school'); return result['school'] is Map ? Map<String,dynamic>.from(result['school'] as Map) : <String,dynamic>{}; })
         : docRef!.snapshots().map((snapshot) => snapshot.data() ?? <String,dynamic>{});
     return Scaffold(
       body: StreamBuilder<Map<String, dynamic>>(

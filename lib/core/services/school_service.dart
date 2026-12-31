@@ -72,7 +72,7 @@ class SchoolService {
   static Stream<List<Map<String, dynamic>>> watchOccupied() {
     if (ProviderConfig.hasApi) {
       Future<List<Map<String, dynamic>>> load() async {
-        final data = await DriveProApi.instance.publicGet('/v1/public/catalog');
+       final data = await DriveProApi.instance.publicGet('/v1/public/occupied');
         final raw = data['occupied'];
         if (raw is! List) return <Map<String, dynamic>>[];
         return parseOccupied(raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));

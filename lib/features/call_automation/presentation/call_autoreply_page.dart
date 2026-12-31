@@ -80,7 +80,7 @@ class _CallAutoReplyPageState extends State<CallAutoReplyPage>
       if (school.isEmpty) {
         if (ProviderConfig.hasApi) {
           final info =
-              await DriveProApi.instance.publicGet('/v1/public/catalog');
+    await DriveProApi.instance.publicGet('/v1/public/school');
           final data = info['school'];
           if (data is Map) school = data['name'] as String? ?? '';
         } else {
