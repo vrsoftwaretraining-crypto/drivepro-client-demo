@@ -392,10 +392,17 @@ async function apiHandler(req, res) {
                 store.list('schedule_slots', { ...dateRange, limit: 500 }),
             ]);
             const confirmed = new Set(requests.filter(x => x.data.status === 'confirmed').map(x => x.id));
-            res.status(200).json({ vehicles: vehicles.filter(x => x.data.active === true),
-                instructors: instructors.filter(x => x.data.active === true), school: school || {},
+            res.status(200).json({
+                vehicles: vehicles
+                    .filter(x => x.data.active === true)
+                    .map(x => ({ ...x.data, id: x.id })),
+                instructors: instructors
+                    .filter(x => x.data.active === true)
+                    .map(x => ({ ...x.data, id: x.id })),
+                school: school || {},
                 occupied: [...legacyOccupied.map(x => ({ ...x.data, id: x.id, confirmed: confirmed.has(String(x.data.bookingRequestId || '')) })),
-                    ...scheduleSlots.filter(x => x.data.status === 'booked').map(x => ({ ...x.data, id: x.id, source: 'schedule', confirmed: true }))] });
+                    ...scheduleSlots.filter(x => x.data.status === 'booked').map(x => ({ ...x.data, id: x.id, source: 'schedule', confirmed: true }))]
+            });
         }
         catch (error) {
             console.error('[DrivePro Public Catalog] Failed:', error);
