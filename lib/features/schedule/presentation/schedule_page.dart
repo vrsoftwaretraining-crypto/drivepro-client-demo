@@ -210,14 +210,18 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
             if (s.location.isNotEmpty) s.location,
         }.toList()..sort();
         final selectedLocation = locations.contains(_location) ? _location : '';
-        final shown = all.where((s) => (selectedLocation.isEmpty || s.location == selectedLocation) && (_status.isEmpty || s.status == _status)).toList();
+        final locationScoped = all.where((s) => selectedLocation.isEmpty || s.location == selectedLocation).toList();
+        final dateScoped = _weeklyView
+            ? locationScoped.where((s) => !s.startAt.isBefore(_weekStart) && s.startAt.isBefore(_weekStart.add(const Duration(days: 7)))).toList()
+            : locationScoped;
+        final shown = dateScoped.where((s) => _status.isEmpty || s.status == _status).toList();
         final byDay = <DateTime, List<ScheduleSlot>>{};
         for (final s in shown) {
           final k = DateTime(s.startAt.year, s.startAt.month, s.startAt.day);
           (byDay[k] ??= <ScheduleSlot>[]).add(s);
         }
         final days = byDay.keys.toList()..sort((a, b) => _range == _Range.past ? b.compareTo(a) : a.compareTo(b));
-        int count(String st) => all.where((s) => s.status == st).length;
+        int count(String st) => dateScoped.where((s) => s.status == st).length;
 
         return ListView(padding: const EdgeInsets.all(16), children: [
           Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -319,7 +323,7 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
           else if (!snap.hasData)
             const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
           else if (days.isEmpty)
-            const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No slots here yet. Tap "Add slot" to create the first one.')))
+            const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No slots available for the selected location and dates. Tap "Add slot" to create one.')))
           else if (_weeklyView)
             _weeklyGrid(shown, locations)
           else

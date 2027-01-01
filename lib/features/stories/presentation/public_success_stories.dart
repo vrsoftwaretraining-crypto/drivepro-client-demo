@@ -15,14 +15,14 @@ class PublicSuccessStories extends StatelessWidget {
             final result = await DriveProApi.instance.publicGet('/v1/public/success-stories');
             final raw = result['data'];
             return raw is List
-                ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+                ? raw.whereType<Map>().take(4).map((e) => Map<String, dynamic>.from(e)).toList()
                 : <Map<String, dynamic>>[];
           })
         : FirebaseFirestore.instance
             .collection('success_stories')
             .where('active', isEqualTo: true)
             .orderBy('createdAt', descending: true)
-            .limit(6)
+            .limit(4)
             .snapshots()
             .map((s) => s.docs.map((d) => {...d.data(), 'id': d.id}).toList());
 

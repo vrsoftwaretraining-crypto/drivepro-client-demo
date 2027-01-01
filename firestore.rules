@@ -284,6 +284,19 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    match /notifications/{notificationId} {
+      allow read: if isAdmin()
+        || (isStudent() && (resource.data.userId == request.auth.uid
+          || resource.data.studentUserId == request.auth.uid
+          || resource.data.recipientUserId == request.auth.uid
+          || resource.data.recipientUid == request.auth.uid
+          || resource.data.audience in ['all', 'students', 'student']))
+        || (isInstructor() && (resource.data.userId == request.auth.uid
+          || resource.data.recipientUserId == request.auth.uid
+          || resource.data.audience in ['all', 'instructors', 'instructor']));
+      allow create, update, delete: if isAdmin();
+    }
+
     // Telephony settings are admin-only. Provider API credentials are never stored here;
     // they stay in Firebase Functions secrets.
     match /call_automation_settings/{settingId} {

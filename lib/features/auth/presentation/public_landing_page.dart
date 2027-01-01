@@ -233,53 +233,18 @@ class _PublicLandingPageState extends State<PublicLandingPage> {
   }
 
   /// Logo and app name from School Settings (falls back to the DrivePro defaults).
-  Widget _brand(bool solid) => StreamBuilder<Map<String, dynamic>>(
-        stream: _watchPublicSchool(),
-        builder: (context, snapshot) {
-          final school = snapshot.data ?? <String, dynamic>{};
-          final appName = (school['appName'] as String? ?? '').trim();
-          final logo = (school['logoUrl'] as String? ?? '').trim();
-          final fallbackIcon = const Icon(Icons.directions_car_filled_rounded,
-              color: Colors.white, size: 25);
-          return Row(children: [
-            Container(
-              width: 48,
-              height: 48,
-              clipBehavior: Clip.antiAlias,
-              decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(colors: [_gold, _plumLight])),
-              child: logo.isEmpty
-                  ? Image.asset('assets/logo.jpg',
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => fallbackIcon)
-                  : Image.network(logo,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Image.asset(
-                          'assets/logo.jpg',
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => fallbackIcon)),
-            ),
-            const SizedBox(width: 11),
-            Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(appName.isEmpty ? 'DrivePro' : appName,
-                      style: TextStyle(
-                          fontFamily: 'Georgia',
-                          fontSize: 25,
-                          fontWeight: FontWeight.bold,
-                          color: solid ? _plum : Colors.white)),
-                  Text('DRIVING SCHOOL',
-                      style: TextStyle(
-                          fontSize: 9,
-                          letterSpacing: 3.2,
-                          fontWeight: FontWeight.w800,
-                          color: solid ? _plumLight : _gold)),
-                ]),
-          ]);
-        },
+  Widget _brand(bool solid) => SizedBox(
+        width: 190,
+        height: 54,
+        child: Image.asset(
+          'assets/mentor_driving_school_web.png',
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => const Icon(
+            Icons.directions_car_filled_rounded,
+            color: Colors.white,
+            size: 28,
+          ),
+        ),
       );
 
   Widget _navText(String text, bool solid, VoidCallback onTap) => TextButton(

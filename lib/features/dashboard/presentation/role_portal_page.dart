@@ -25,6 +25,12 @@ DateTime? _portalDate(dynamic value) {
   if (value is Timestamp) return value.toDate();
   if (value is DateTime) return value;
   if (value is String) return DateTime.tryParse(value);
+  if (value is Map) {
+    final seconds = value['_seconds'] ?? value['seconds'];
+    if (seconds is num) {
+      return DateTime.fromMillisecondsSinceEpoch(seconds.toInt() * 1000);
+    }
+  }
   return null;
 }
 
@@ -328,20 +334,19 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
                     _recordCard(
                       key: _updatesKey,
                       title: 'Notifications',
-                      stream: _watchPortalRecords('reminders',
-                          field: 'userId', value: uid),
-                      empty: 'No notifications at present.',
+                      stream: _watchStudentNotifications(uid),
+                      empty: 'No notifications yet.',
                       builder: (docs) => Column(
-                        children: docs
-                            .map((data) => ListTile(
-                                  dense: true,
-                                  contentPadding: EdgeInsets.zero,
-                                  title: Text(
-                                      data['title'] as String? ?? 'Reminder'),
-                                  subtitle:
-                                      Text(data['message'] as String? ?? ''),
-                                ))
-                            .toList(),
+                        children: docs.map((data) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.notifications_active_outlined, color: Color(0xFF3157A4)),
+                          title: Text(data['title'] as String? ?? 'Notification'),
+                          subtitle: Text(data['message'] as String? ?? ''),
+                          trailing: _portalDate(data['createdAt'] ?? data['date']) == null
+                              ? null
+                              : Text(DateFormat('d MMM').format(_portalDate(data['createdAt'] ?? data['date'])!), style: const TextStyle(fontSize: 11)),
+                        )).toList(),
                       ),
                     ),
                   if (_selectedIndex == 7)
@@ -824,21 +829,91 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
               );
             },
           )),
-          const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 18),
-              child: Divider(color: Color(0xFF355078))),
-          Padding(
-              padding: const EdgeInsets.all(14),
-              child: Text('DrivePro • ${user.role.toUpperCase()}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: Color(0xFFB9CBE7),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700))),
         ]),
       ),
     );
+  }
+
+  Stream<List<Map<String, dynamic>>> _watchStudentNotifications(String uid) {
+    Future<List<Map<String, dynamic>>> load() async {
+      final result = <Map<String, dynamic>>[];
+      bool belongsToStudent(Map<String, dynamic> row, Set<String> studentIds) {
+        final owner = [row['userId'], row['studentUserId'], row['studentUid'],
+          row['recipientUserId'], row['recipientUid'], row['ownerId']]
+          .map((v) => '${v ?? ''}').firstWhere((v) => v.isNotEmpty, orElse: () => '');
+        return owner == uid || studentIds.contains('${row['studentId'] ?? ''}') ||
+            ['all', 'students', 'student'].contains('${row['audience'] ?? row['recipientRole'] ?? ''}'.toLowerCase());
+      }
+
+      if (ProviderConfig.hasApi) {
+        final students = await DriveProApi.instance.list('students', limit: 100);
+        final ownStudents = students.where((row) =>
+          '${row['userId'] ?? row['studentUserId'] ?? row['studentUid'] ?? ''}' == uid).toList();
+        final studentIds = ownStudents.map((row) => '${row['id'] ?? ''}').toSet();
+        final reminders = await DriveProApi.instance.list('reminders', limit: 200);
+        final notifications = await DriveProApi.instance.list('notifications', limit: 200);
+        final payments = await DriveProApi.instance.list('payments', limit: 300);
+        final certificates = await DriveProApi.instance.list('certificates', limit: 200);
+        result.addAll(notifications.where((row) => belongsToStudent(row, studentIds)).map((row) => {
+          ...row, 'title': row['title'] ?? 'School notification',
+          'message': row['message'] ?? row['details'] ?? '',
+        }));
+        result.addAll(reminders.where((row) => belongsToStudent(row, studentIds)).map((row) => {
+          ...row, 'title': row['title'] ?? 'Reminder',
+          'message': row['message'] ?? row['details'] ?? '',
+        }));
+        for (final student in ownStudents) {
+          final registered = student['createdAt'] ?? student['registeredAt'];
+          if (registered != null) result.add({'title': 'Student registration', 'message': 'Your student registration is recorded.', 'createdAt': registered});
+          if (student['courseCompleted'] == true) {
+            result.add({'title': 'Course completed', 'message': 'Your course completion has been recorded.', 'createdAt': student['courseCompletedAt'] ?? student['updatedAt'] ?? registered});
+          }
+        }
+        for (final payment in payments.where((row) => belongsToStudent(row, studentIds))) {
+          result.add({'title': 'Fee payment', 'message': 'Payment ${payment['status'] ?? 'recorded'}${payment['amount'] == null ? '' : ' • Amount: ${payment['amount']}'}', 'createdAt': payment['paidAt'] ?? payment['createdAt']});
+        }
+        for (final certificate in certificates.where((row) => studentIds.contains('${row['studentId'] ?? ''}'))) {
+          result.add({'title': 'Course completion', 'message': 'Your course certificate is available.', 'createdAt': certificate['issuedAt'] ?? certificate['issueDate']});
+        }
+      } else {
+        final db = Backend.firestore;
+        final studentDocs = await db.collection('students').where('userId', isEqualTo: uid).get();
+        final studentIds = studentDocs.docs.map((d) => d.id).toSet();
+        final reminders = await db.collection('reminders').where('userId', isEqualTo: uid).get();
+        final notifications = await db.collection('notifications').where('userId', isEqualTo: uid).get();
+        final broadcastNotifications = await db.collection('notifications').where('audience', whereIn: ['all', 'students', 'student']).get();
+        final payments = await db.collection('payments').where('studentUserId', isEqualTo: uid).get();
+        result.addAll(notifications.docs.map((d) => {'id': d.id, ...d.data()}));
+        result.addAll(broadcastNotifications.docs.map((d) => {'id': d.id, ...d.data()}));
+        result.addAll(reminders.docs.map((d) => {'id': d.id, ...d.data()}));
+        for (final doc in studentDocs.docs) {
+          final row = doc.data();
+          final registered = row['createdAt'] ?? row['registeredAt'];
+          if (registered != null) result.add({'title': 'Student registration', 'message': 'Your student registration is recorded.', 'createdAt': registered});
+          if (row['courseCompleted'] == true) result.add({'title': 'Course completed', 'message': 'Your course completion has been recorded.', 'createdAt': row['courseCompletedAt'] ?? row['updatedAt'] ?? registered});
+        }
+        final paymentRows = <Map<String, dynamic>>[
+          ...payments.docs.map((d) => {'id': d.id, ...d.data()}),
+        ];
+        if (studentIds.isNotEmpty) {
+          final byStudentId = await db.collection('payments').where('studentId', whereIn: studentIds.take(30).toList()).get();
+          paymentRows.addAll(byStudentId.docs.map((d) => {'id': d.id, ...d.data()}));
+        }
+        final seenPayments = <String>{};
+        for (final row in paymentRows) {
+          final key = '${row['id'] ?? row['paymentId'] ?? ''}';
+          if (key.isEmpty || !seenPayments.add(key)) continue;
+          result.add({'title': 'Fee payment', 'message': 'Payment ${row['status'] ?? 'recorded'}${row['amount'] == null ? '' : ' • Amount: ${row['amount']}'}', 'createdAt': row['paidAt'] ?? row['createdAt']});
+        }
+        if (studentIds.isNotEmpty) {
+          final certs = await db.collection('certificates').where('studentId', whereIn: studentIds.take(30).toList()).get();
+          for (final doc in certs.docs) result.add({'title': 'Course completion', 'message': 'Your course certificate is available.', 'createdAt': doc.data()['issuedAt'] ?? doc.data()['issueDate']});
+        }
+      }
+      result.sort((a, b) => (_portalDate(b['createdAt'] ?? b['date']) ?? DateTime(1970)).compareTo(_portalDate(a['createdAt'] ?? a['date']) ?? DateTime(1970)));
+      return result;
+    }
+    return ApiPollingStream.periodic(load);
   }
 
   Stream<List<Map<String, dynamic>>> _watchMyCertificates(String uid) {

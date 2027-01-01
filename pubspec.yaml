@@ -36,4 +36,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/logo.jpg
+    - assets/mentor_driving_school_app.png
+    - assets/mentor_driving_school_web.png

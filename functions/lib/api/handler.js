@@ -79,8 +79,8 @@ function allowed(principal, collection, method, id) {
             || collection === 'instructor_payouts' && method === 'GET'
             || collection === 'students' && method === 'GET';
     }
-    return ['students', 'payments', 'attendance', 'bookings', 'booking_requests', 'slot_bookings', 'lessons', 'certificates'].includes(collection)
-        && method === 'GET' && (Boolean(id) || ['slot_bookings', 'attendance', 'schedule_slots', 'students', 'payments', 'lessons', 'reminders'].includes(collection));
+    return ['students', 'payments', 'attendance', 'bookings', 'booking_requests', 'slot_bookings', 'lessons', 'certificates', 'reminders', 'notifications'].includes(collection)
+        && method === 'GET' && (Boolean(id) || ['slot_bookings', 'attendance', 'schedule_slots', 'students', 'payments', 'lessons', 'reminders', 'notifications'].includes(collection));
 }
 async function deliverEventNotification(store, eventId, eventType, recipients, subject, message, metadata = {}, attachments = [], preflightErrors = []) {
     const prior = await store.get('notification_logs', eventId);
@@ -345,7 +345,14 @@ async function apiHandler(req, res) {
     if (req.method === 'GET' && req.path === '/v1/public/schedule-slots') {
         try {
             const store = await database();
-            const rows = await store.list('schedule_slots', { limit: 500 });
+            const nowDate = new Date();
+            const endDate = new Date(nowDate);
+            endDate.setUTCDate(endDate.getUTCDate() + 90);
+            const rows = await store.list('schedule_slots', {
+                startAtFrom: nowDate.toISOString(),
+                startAtTo: endDate.toISOString(),
+                limit: 500,
+            });
             const now = Date.now();
             const startMillis = (value) => {
                 if (value instanceof Date)
@@ -363,6 +370,7 @@ async function apiHandler(req, res) {
             })
                 .sort((a, b) => startMillis(a.data.startAt) - startMillis(b.data.startAt))
                 .map(row => ({ ...row.data, id: row.id, startAt: new Date(startMillis(row.data.startAt)).toISOString() }));
+            res.setHeader('Cache-Control', 'public, max-age=20, stale-while-revalidate=60');
             res.status(200).json({ data: slots });
         }
         catch (error) {
@@ -444,7 +452,7 @@ async function apiHandler(req, res) {
     if (req.method === 'GET' && req.path === '/v1/public/success-stories') {
         try {
             const store = await database();
-            const rows = await store.list('success_stories', { activeOnly: true, sortBy: 'createdAt', sortDirection: 'desc', limit: 6 });
+            const rows = await store.list('success_stories', { activeOnly: true, sortBy: 'createdAt', sortDirection: 'desc', limit: 4 });
             res.status(200).json({ data: rows.map(row => ({ ...row.data, id: row.id })) });
         }
         catch (error) {
@@ -1608,7 +1616,7 @@ async function apiHandler(req, res) {
                 res.status(200).json(scoped);
                 return;
             }
-            if (principal.role === 'student' && ['students', 'lessons', 'attendance', 'payments', 'bookings', 'slot_bookings', 'schedule_slots', 'reminders', 'certificates'].includes(collection)) {
+            if (principal.role === 'student' && ['students', 'lessons', 'attendance', 'payments', 'bookings', 'slot_bookings', 'schedule_slots', 'reminders', 'notifications', 'certificates'].includes(collection)) {
                 if (collection === 'certificates') {
                     // Certificate.studentId stores the student document ID, not the
                     // authenticated user's UID. Resolve the student's own records first.
@@ -1630,7 +1638,8 @@ async function apiHandler(req, res) {
                         return d.status !== 'cancelled';
                     if (collection === 'students')
                         return String(d.userId || d.studentUserId || '') === principal.uid;
-                    return [d.studentUserId, d.studentUid, d.userId, d.studentId, d.ownerId].some(v => String(v || '') === principal.uid);
+                    return [d.studentUserId, d.studentUid, d.userId, d.studentId, d.ownerId, d.recipientUserId, d.recipientUid].some(v => String(v || '') === principal.uid)
+                        || (collection === 'notifications' && ['all', 'students', 'student'].includes(String(d.audience || d.recipientRole || '').toLowerCase()));
                 });
                 res.status(200).json(scoped);
                 return;
