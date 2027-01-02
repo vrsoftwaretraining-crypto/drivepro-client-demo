@@ -1033,7 +1033,13 @@ const [vehicles, instructors, school, legacyOccupied, requests, scheduleSlots] =
         if (booking.status !== 'pending') { res.status(409).json({ error: 'Only pending bookings can be confirmed' }); return; }
         const slotId = String(booking.slotId || '');
         const slot = await getScopedRecord('schedule_slots', slotId);
-        const start = new Date(String(slot.startAt || ''));
+        const slotStartValue = slot.startAt;
+        const start = slotStartValue &&
+          typeof slotStartValue === 'object' &&
+          'toDate' in slotStartValue &&
+          typeof (slotStartValue as { toDate?: unknown }).toDate === 'function'
+            ? (slotStartValue as { toDate: () => Date }).toDate()
+            : new Date(String(slotStartValue || ''));
         if (slot.status !== 'available' || !Number.isFinite(start.getTime()) || start <= new Date()) { res.status(409).json({ error: 'Slot is no longer available' }); return; }
         let lessonId = '';
         if (String(booking.studentId || '')) {

@@ -1333,7 +1333,13 @@ async function apiHandler(req, res) {
                     }
                     const slotId = String(booking.slotId || '');
                     const slot = await getScopedRecord('schedule_slots', slotId);
-                    const start = new Date(String(slot.startAt || ''));
+                    const slotStartValue = slot.startAt;
+                    const start = slotStartValue &&
+                        typeof slotStartValue === 'object' &&
+                        'toDate' in slotStartValue &&
+                        typeof slotStartValue.toDate === 'function'
+                        ? slotStartValue.toDate()
+                        : new Date(String(slotStartValue || ''));
                     if (slot.status !== 'available' || !Number.isFinite(start.getTime()) || start <= new Date()) {
                         res.status(409).json({ error: 'Slot is no longer available' });
                         return;
