@@ -288,18 +288,7 @@ class VehiclesPage extends ConsumerWidget {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: () {
-                  if (uploadingPhoto) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Please wait for image upload to finish.',
-                        ),
-                      ),
-                    );
-                    return;
-                  }
-
+                onPressed: uploadingPhoto ? null : () {
                   if (!formKey.currentState!.validate()) return;
 
                   Navigator.pop(

@@ -349,7 +349,7 @@ class _StudentFormDialogState extends State<StudentFormDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: _save,
+          onPressed: _photoUploading ? null : _save,
           child: const Text('Save'),
         ),
       ],

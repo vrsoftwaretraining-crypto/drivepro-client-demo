@@ -26,6 +26,7 @@ class _PublicBookingPageState extends State<PublicBookingPage> {
   String? _error;
   late DateTime _date;
   String? _instructorId; // null = "Any instructor"
+  bool _submittingBooking = false;
 
   @override
   void initState() {
@@ -171,6 +172,7 @@ class _PublicBookingPageState extends State<PublicBookingPage> {
   }
 
   Future<void> _book(Map<String, dynamic>? picked, SlotWindow slot) async {
+    if (_submittingBooking) return;
     final catalog = _catalog!;
     final any = picked == null;
     Map<String, dynamic>? instructor = picked;
@@ -290,6 +292,7 @@ class _PublicBookingPageState extends State<PublicBookingPage> {
     course.dispose();
     if (ok != true) return;
     try {
+      if (mounted) setState(() => _submittingBooking = true);
       await SchoolService.submitBooking(
         name: n,
         phone: ph,
@@ -325,9 +328,11 @@ class _PublicBookingPageState extends State<PublicBookingPage> {
       _snack(e.message);
     } catch (error, stack) {
       AppLogger.error('Failed to submit public booking', tag: 'Booking', error: error, stackTrace: stack);
-      _snack('Could not book this slot.');
+      _snack(error is SchoolException ? error.message : 'Could not submit booking request. Please check your connection and try again.');
+    } finally {
+      if (mounted) setState(() => _submittingBooking = false);
     }
-    await _load();
+    if (mounted) await _load();
   }
 
   static String _dateText(DateTime d) {
@@ -340,7 +345,7 @@ class _PublicBookingPageState extends State<PublicBookingPage> {
   Widget build(BuildContext context) {
     final catalog = _catalog;
     return Scaffold(
-      appBar: AppBar(title: const Text('Book a driving slot')),
+      appBar: AppBar(title: Text(_submittingBooking ? 'Submitting booking…' : 'Book a driving slot')),
       body: _error != null
           ? Center(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -570,7 +575,7 @@ class _PublicBookingPageState extends State<PublicBookingPage> {
               Row(children: [
                 Expanded(
                   child: FilledButton(
-                    onPressed: () => _book(instructor, slot),
+                    onPressed: _submittingBooking ? null : () => _book(instructor, slot),
                     child: const Text('Book'),
                   ),
                 ),

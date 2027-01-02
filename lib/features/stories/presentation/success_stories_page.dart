@@ -149,6 +149,17 @@ class _SuccessStoriesPageState extends State<SuccessStoriesPage> {
                       ),
                     ),
                   ),
+                  if (photoUrl.trim().isEmpty && !photoUploading) ...[
+                    const SizedBox(height: 5),
+                    const Text(
+                      'Image required',
+                      style: TextStyle(
+                        color: Colors.red,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                   if (photoUploading) ...[
                     const SizedBox(height: 5),
                     const LinearProgressIndicator(),
@@ -263,20 +274,12 @@ class _SuccessStoriesPageState extends State<SuccessStoriesPage> {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: photoUploading || photoNeedsUpload
+                onPressed: photoUploading ||
+                        photoNeedsUpload ||
+                        photoUrl.trim().isEmpty
                     ? null
                     : () {
                         if (!form.currentState!.validate()) return;
-
-                        if (photoUrl.isEmpty) {
-                          ScaffoldMessenger.of(dialogContext).showSnackBar(
-                            const SnackBar(
-                              content: Text('Please add a story image.'),
-                            ),
-                          );
-                          return;
-                        }
-
                         Navigator.pop(dialogContext, true);
                       },
                 child: const Text('Save'),
