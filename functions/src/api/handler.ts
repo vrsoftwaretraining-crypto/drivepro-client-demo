@@ -87,10 +87,12 @@ function allowed(principal: AuthPrincipal, collection: string, method: string, i
       || collection === 'slot_bookings' && ['GET','PATCH'].includes(method)
       || collection === 'instructors' && method === 'GET'
       || collection === 'instructor_payouts' && method === 'GET'
-      || collection === 'students' && method === 'GET';
+      || collection === 'students' && method === 'GET'
+      || collection === 'notifications' && method === 'GET'
+      || collection === 'reminders' && method === 'GET';
   }
-  return ['students','payments','attendance','bookings','booking_requests','slot_bookings','lessons','certificates'].includes(collection)
-    && method === 'GET' && (Boolean(id) || ['slot_bookings','attendance','schedule_slots','students','payments','lessons','reminders'].includes(collection));
+  return ['students','payments','attendance','bookings','booking_requests','slot_bookings','lessons','certificates','notifications','reminders'].includes(collection)
+    && method === 'GET' && (Boolean(id) || ['slot_bookings','attendance','schedule_slots','students','payments','lessons','reminders','certificates','notifications'].includes(collection));
 }
 
 
@@ -415,7 +417,13 @@ const [vehicles, instructors, school, legacyOccupied, requests, scheduleSlots] =
       const locationId = String(instructor?.locationId || publicSchool?.locationId || '');
       const id = await store.create('booking_requests', { ...payload, ...(locationId ? { locationId } : {}), status: 'pending_admin_contact', paymentStatus: 'unpaid', createdAt: new Date().toISOString() });
       res.status(201).json({ id, status: 'pending' });
-    } catch { res.status(400).json({ error: 'Booking request could not be submitted' }); }
+    } catch (error) {
+      console.error('[DrivePro Public Booking] Request failed', {
+        message: error instanceof Error ? error.message : String(error),
+        code: (error as { code?: string } | null)?.code || 'UNKNOWN',
+      });
+      res.status(500).json({ error: 'Booking request could not be submitted. Please try again.', details: error instanceof Error ? error.message : 'Unknown server error' });
+    }
     return;
   }
   if (req.method === 'GET' && req.path === '/v1/public/success-stories') {
@@ -1211,16 +1219,22 @@ const rows = await store.list(collection, {
   limit,
 });
       if (principal.role === 'admin') { res.status(200).json(rows); return; }
-      if (principal.role === 'instructor' && ['lessons','attendance','schedule_slots','slot_bookings','students','instructors','instructor_payouts'].includes(collection)) {
+      if (principal.role === 'instructor' && ['lessons','attendance','schedule_slots','slot_bookings','students','instructors','instructor_payouts','notifications','reminders'].includes(collection)) {
         const scoped = rows.filter(row => {
           const d = row.data;
           if (collection === 'students') return String(d.assignedInstructorId || d.instructorUid || '') === principal.uid;
           if (collection === 'instructors') return row.id === principal.uid;
+          if (collection === 'notifications' || collection === 'reminders') {
+            const owner = String(d.userId || d.recipientUserId || d.recipientUid || d.ownerId || '');
+            const audience = String(d.audience || d.recipientRole || '').toLowerCase();
+            return owner === principal.uid || ['all','instructors','instructor'].includes(audience) ||
+              String(d.instructorId || d.instructorUid || d.instructorUserId || '') === principal.uid;
+          }
           return String(d.instructorUserId || d.instructorUid || d.instructorId || d.assignedInstructorId || '') === principal.uid;
         });
         res.status(200).json(scoped); return;
       }
-      if (principal.role === 'student' && ['students','lessons','attendance','payments','bookings','slot_bookings','schedule_slots','reminders','certificates'].includes(collection)) {
+      if (principal.role === 'student' && ['students','lessons','attendance','payments','bookings','slot_bookings','schedule_slots','reminders','certificates','notifications'].includes(collection)) {
         if (collection === 'certificates') {
           // Certificate.studentId stores the student document ID, not the
           // authenticated user's UID. Resolve the student's own records first.
@@ -1240,7 +1254,12 @@ const rows = await store.list(collection, {
         const scoped = rows.filter(row => {
           const d = row.data;
           if (collection === 'schedule_slots') return d.status !== 'cancelled';
-          if (collection === 'students') return String(d.userId || d.studentUserId || '') === principal.uid;
+          if (collection === 'students') return String(d.userId || d.studentUserId || d.studentUid || '') === principal.uid;
+          if (collection === 'notifications' || collection === 'reminders') {
+            const owner = String(d.userId || d.studentUserId || d.studentUid || d.recipientUserId || d.recipientUid || d.ownerId || '');
+            const audience = String(d.audience || d.recipientRole || '').toLowerCase();
+            return owner === principal.uid || ['all','students','student'].includes(audience);
+          }
           return [d.studentUserId,d.studentUid,d.userId,d.studentId,d.ownerId].some(v => String(v || '') === principal.uid);
         });
         res.status(200).json(scoped); return;

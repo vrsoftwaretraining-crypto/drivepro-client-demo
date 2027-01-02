@@ -98,7 +98,6 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
 
   @override
   Widget build(BuildContext context) {
-    final ref = this.ref;
     final user = widget.user;
     final isStudent = user.role == 'student';
     final uid = user.uid;
@@ -126,6 +125,7 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
             ('Fee payments', Icons.payments_rounded),
             ('Attendance records', Icons.history_rounded),
             ('Assigned students', Icons.groups_rounded),
+            ('Notifications', Icons.notifications_active_rounded),
           ];
 
     return Scaffold(
@@ -557,6 +557,24 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
                         }).toList(),
                       ),
                     ),
+                  if (_selectedIndex == 8)
+                    _recordCard(
+                      title: 'Notifications',
+                      stream: _watchInstructorNotifications(uid),
+                      empty: 'No notifications yet.',
+                      builder: (docs) => Column(
+                        children: docs.map((data) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.notifications_active_outlined, color: Color(0xFF3157A4)),
+                          title: Text(data['title'] as String? ?? 'Notification'),
+                          subtitle: Text((data['message'] ?? data['details'] ?? '').toString()),
+                          trailing: _portalDate(data['createdAt'] ?? data['date']) == null
+                              ? null
+                              : Text(DateFormat('d MMM').format(_portalDate(data['createdAt'] ?? data['date'])!), style: const TextStyle(fontSize: 11)),
+                        )).toList(),
+                      ),
+                    ),
                 ],
               ],
             ),
@@ -912,6 +930,41 @@ class _RolePortalPageState extends ConsumerState<RolePortalPage> {
       }
       result.sort((a, b) => (_portalDate(b['createdAt'] ?? b['date']) ?? DateTime(1970)).compareTo(_portalDate(a['createdAt'] ?? a['date']) ?? DateTime(1970)));
       return result;
+    }
+    return ApiPollingStream.periodic(load);
+  }
+
+
+  Stream<List<Map<String, dynamic>>> _watchInstructorNotifications(String uid) {
+    Future<List<Map<String, dynamic>>> load() async {
+      final result = <Map<String, dynamic>>[];
+      if (ProviderConfig.hasApi) {
+        final notifications = await DriveProApi.instance.list('notifications', limit: 200);
+        final reminders = await DriveProApi.instance.list('reminders', limit: 200);
+        result.addAll([...notifications, ...reminders].map((row) => {
+          ...row,
+          'title': row['title'] ?? 'School notification',
+          'message': row['message'] ?? row['details'] ?? '',
+        }));
+      } else {
+        final db = Backend.firestore;
+        final own = await db.collection('notifications').where('userId', isEqualTo: uid).get();
+        final broadcast = await db.collection('notifications').where('audience', whereIn: ['all', 'instructors', 'instructor']).get();
+        final ownReminders = await db.collection('reminders').where('userId', isEqualTo: uid).get();
+        result.addAll(own.docs.map((d) => {'id': d.id, ...d.data()}));
+        result.addAll(broadcast.docs.map((d) => {'id': d.id, ...d.data()}));
+        result.addAll(ownReminders.docs.map((d) => {'id': d.id, ...d.data()}));
+      }
+      final seen = <String>{};
+      final scoped = result.where((row) {
+        final owner = '${row['userId'] ?? row['recipientUserId'] ?? row['recipientUid'] ?? row['ownerId'] ?? ''}';
+        final audience = '${row['audience'] ?? row['recipientRole'] ?? ''}'.toLowerCase();
+        final assigned = '${row['instructorId'] ?? row['instructorUid'] ?? row['instructorUserId'] ?? ''}';
+        final id = '${row['id'] ?? row['createdAt'] ?? row.hashCode}';
+        return (owner == uid || assigned == uid || ['all', 'instructors', 'instructor'].contains(audience)) && seen.add(id);
+      }).toList();
+      scoped.sort((a, b) => (_portalDate(b['createdAt'] ?? b['date']) ?? DateTime(1970)).compareTo(_portalDate(a['createdAt'] ?? a['date']) ?? DateTime(1970)));
+      return scoped;
     }
     return ApiPollingStream.periodic(load);
   }

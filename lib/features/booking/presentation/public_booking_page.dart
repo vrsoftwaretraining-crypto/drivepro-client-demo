@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/services/school_service.dart';
+import '../../../core/network/drivepro_api_client.dart';
 import '../../../core/utils/contact_validators.dart';
 import '../../../core/logging/app_logger.dart';
 import '../data/public_catalog.dart';
@@ -328,7 +329,7 @@ class _PublicBookingPageState extends State<PublicBookingPage> {
       _snack(e.message);
     } catch (error, stack) {
       AppLogger.error('Failed to submit public booking', tag: 'Booking', error: error, stackTrace: stack);
-      _snack(error is SchoolException ? error.message : 'Could not submit booking request. Please check your connection and try again.');
+      _snack(error is SchoolException ? error.message : error is DriveProApiException ? 'Booking failed (HTTP ${error.statusCode}). Please try again or contact the school.' : 'Could not submit booking request. Please check your connection and try again.');
     } finally {
       if (mounted) setState(() => _submittingBooking = false);
     }
