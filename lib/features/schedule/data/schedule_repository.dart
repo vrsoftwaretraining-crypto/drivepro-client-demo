@@ -375,8 +375,23 @@ class ScheduleRepository {
     String studentId = '',
   }) async {
     if (DriveProApi.instance.enabled) {
-      final result = await DriveProApi.instance.post('/v1/scheduling/book', {'slotId':slotId,'name':name.trim(),'phone':phone.trim(),'email':email.trim(),'notes':notes.trim(),'studentUserId':studentUserId,'studentId':studentId});
-      return '${result['id'] ?? result['bookingId'] ?? ''}';
+      final payload = {
+        'slotId': slotId,
+        'name': name.trim(),
+        'phone': phone.trim(),
+        'email': email.trim(),
+        'notes': notes.trim(),
+        'studentUserId': studentUserId,
+        'studentId': studentId,
+      };
+      final result = studentUserId.trim().isEmpty
+          ? await DriveProApi.instance.publicPost('/v1/public/schedule-bookings', payload)
+          : await DriveProApi.instance.post('/v1/scheduling/book', payload);
+      final id = '${result['id'] ?? result['bookingId'] ?? ''}'.trim();
+      if (id.isEmpty) {
+        throw ScheduleException('The booking request was not saved. Please try again.');
+      }
+      return id;
     }
     final slotRef = _slots.doc(slotId);
     final bookingRef = _bookings.doc();

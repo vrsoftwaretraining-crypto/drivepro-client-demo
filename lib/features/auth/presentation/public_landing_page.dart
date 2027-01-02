@@ -109,10 +109,7 @@ class _PublicLandingPageState extends State<PublicLandingPage> {
                 Container(key: _aboutKey, child: _about()),
                 Container(
                     key: _storiesKey,
-                    child: Column(children: [
-                      _trainingHighlights(),
-                      const PublicSuccessStories(),
-                    ])),
+                    child: const PublicSuccessStories()),
                 _footer(),
               ],
             ),
@@ -412,7 +409,50 @@ class _PublicLandingPageState extends State<PublicLandingPage> {
           ],
         ),
       );
-
+Widget _sectionHeading(
+  String eyebrow,
+  String heading,
+  String description,
+) {
+  return Column(
+    children: [
+      Text(
+        eyebrow,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: _plum,
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 2,
+        ),
+      ),
+      const SizedBox(height: 12),
+      Text(
+        heading,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontFamily: 'Georgia',
+          fontSize: 34,
+          fontWeight: FontWeight.bold,
+          color: _plum,
+        ),
+      ),
+      const SizedBox(height: 14),
+      ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: Text(
+          description,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 16,
+            height: 1.6,
+            color: _ink,
+          ),
+        ),
+      ),
+    ],
+  );
+}
   Widget _about() => Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 86),
@@ -520,73 +560,6 @@ class _PublicLandingPageState extends State<PublicLandingPage> {
                       Icons.admin_panel_settings_outlined,
                       'Organised support',
                       'A connected system for students, instructors and admins.',
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-  Widget _trainingHighlights() => Container(
-        width: double.infinity,
-        color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 86),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1160),
-            child: Column(
-              children: [
-                _sectionHeading(
-                  'SUCCESS STORIES',
-                  'Every confident driver starts with a lesson',
-                  'A glimpse of the skills learners work towards during their DrivePro training journey.',
-                ),
-                const SizedBox(height: 42),
-                LayoutBuilder(
-                  builder: (context, c) {
-                    final width =
-                        c.maxWidth < 650 ? c.maxWidth : (c.maxWidth - 36) / 3;
-                    return Wrap(
-                      spacing: 18,
-                      runSpacing: 18,
-                      children: [
-                        _storyCard(
-                          width,
-                          '01',
-                          'First time behind the wheel',
-                          'Get comfortable with the controls, mirrors, steering and smooth starts.',
-                          'https://images.unsplash.com/photo-1511919884226-fd3cad34687c?auto=format&fit=crop&w=900&q=85',
-                        ),
-                        _storyCard(
-                          width,
-                          '02',
-                          'Building road confidence',
-                          'Practise lane discipline, turns, traffic awareness and safe decision-making.',
-                          'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=900&q=85',
-                        ),
-                        _storyCard(
-                          width,
-                          '03',
-                          'Ready for the road',
-                          'Develop parking skills, defensive driving habits and confidence on everyday routes.',
-                          'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?auto=format&fit=crop&w=900&q=85',
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 42),
-                Wrap(
-                  spacing: 14,
-                  runSpacing: 12,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    _goldButton('Request a lesson', _openBooking),
-                    OutlinedButton(
-                      onPressed: () => _openLogin('student'),
-                      child: const Text('Student login'),
                     ),
                   ],
                 ),
@@ -894,46 +867,6 @@ class _PublicLandingPageState extends State<PublicLandingPage> {
         ),
       );
 
-  Widget _sectionHeading(String eyebrow, String title, String subtitle) =>
-      Column(
-        children: [
-          Text(
-            eyebrow,
-            style: const TextStyle(
-              color: _plumLight,
-              letterSpacing: 3.2,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontFamily: 'Georgia',
-              fontSize: 38,
-              fontWeight: FontWeight.bold,
-              color: _plum,
-              height: 1.2,
-            ),
-          ),
-          const SizedBox(height: 12),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 16,
-                color: Colors.black54,
-                height: 1.65,
-              ),
-            ),
-          ),
-        ],
-      );
-
   Widget _featureLine(IconData icon, String text) => Padding(
         padding: const EdgeInsets.only(bottom: 13),
         child: Row(
@@ -1001,70 +934,6 @@ class _PublicLandingPageState extends State<PublicLandingPage> {
               Text(
                 text,
                 style: const TextStyle(color: Colors.black54, height: 1.5),
-              ),
-            ],
-          ),
-        ),
-      );
-
-  Widget _storyCard(
-    double width,
-    String number,
-    String title,
-    String text,
-    String image,
-  ) =>
-      SizedBox(
-        width: width,
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: _cream,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: _gold.withValues(alpha: .4)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                height: 205,
-                width: double.infinity,
-                child: _NetworkPhoto(image),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(22),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'TRAINING MILESTONE $number',
-                      style: const TextStyle(
-                        color: _plumLight,
-                        fontSize: 10,
-                        letterSpacing: 1.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 9),
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontFamily: 'Georgia',
-                        color: _plum,
-                        fontSize: 21,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 9),
-                    Text(
-                      text,
-                      style: const TextStyle(
-                        color: Colors.black54,
-                        height: 1.55,
-                      ),
-                    ),
-                  ],
-                ),
               ),
             ],
           ),

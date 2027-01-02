@@ -401,6 +401,62 @@ const [vehicles, instructors, school, legacyOccupied, requests, scheduleSlots] =
 }
     return;
   }
+  // Public website slot bookings are queued as pending. They do not reserve the
+  // slot; only the existing admin confirm-booking action marks it as booked.
+  if (req.method === 'POST' && req.path === '/v1/public/schedule-bookings') {
+    try {
+      const payload = safePayload(req.body);
+      const name = String(payload.name || '').trim();
+      const email = String(payload.email || '').trim().toLowerCase();
+      const phone = normalizeUkMobile(payload.phone);
+      const slotId = String(payload.slotId || '').trim();
+      if (name.length < 2 || !email || !phone || !slotId) {
+        res.status(400).json({ error: 'Name, valid email, mobile number and slot are required.' });
+        return;
+      }
+      const store = await database();
+      const slot = await store.get('schedule_slots', slotId);
+      if (!slot) { res.status(404).json({ error: 'The selected slot was not found. Refresh the slots and try again.' }); return; }
+      const slotStartValue = slot.startAt;
+      const startAt = slotStartValue && typeof slotStartValue === 'object' && 'toDate' in slotStartValue
+        ? (slotStartValue as { toDate: () => Date }).toDate()
+        : new Date(String(slotStartValue || ''));
+      if (slot.status !== 'available' || !Number.isFinite(startAt.getTime()) || startAt <= new Date()) {
+        res.status(409).json({ error: 'This slot is no longer available. Please refresh and choose another slot.' });
+        return;
+      }
+      const bookingId = await store.create('slot_bookings', {
+        slotId,
+        name,
+        phone,
+        email,
+        notes: String(payload.notes || '').trim(),
+        studentUserId: '',
+        studentId: '',
+        startAt: startAt.toISOString(),
+        durationMinutes: Number(slot.durationMinutes || 60),
+        location: String(slot.location || ''),
+        vehicleName: String(slot.vehicleName || ''),
+        instructorId: String(slot.instructorId || ''),
+        instructorName: String(slot.instructorName || ''),
+        courseName: String(slot.courseName || ''),
+        locationId: String(slot.locationId || ''),
+        status: 'pending',
+      });
+      res.status(201).json({ id: bookingId, bookingId, status: 'pending' });
+    } catch (error) {
+      console.error('[DrivePro Public Slot Booking] Request failed', {
+        message: error instanceof Error ? error.message : String(error),
+        code: (error as { code?: string } | null)?.code || 'UNKNOWN',
+      });
+      res.status(500).json({
+        error: 'Could not submit the slot booking request. Please try again.',
+        details: error instanceof Error ? error.message : 'Unknown server error',
+      });
+    }
+    return;
+  }
+
   // Public booking enquiries are untrusted input: validate and rate-limit at the edge in production.
   if (req.method === 'POST' && req.path === '/v1/public/booking-requests') {
     try {

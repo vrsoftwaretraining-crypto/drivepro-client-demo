@@ -3,7 +3,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-
+import '../../../core/network/drivepro_api_client.dart';
 import '../../../core/models/schedule_slot.dart';
 import '../../../core/models/app_user.dart';
 import '../../../core/services/backend.dart';
@@ -50,6 +50,7 @@ class _SlotBoardState extends State<SlotBoard> {
   final _repo = ScheduleRepository();
   late final Stream<List<ScheduleSlot>> _stream = _repo.watchUpcoming();
   String _location = '';
+  bool _bookingInProgress = false;
 
   void _say(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -82,6 +83,8 @@ class _SlotBoardState extends State<SlotBoard> {
       _say(phoneError ?? emailError!);
       return;
     }
+    if (_bookingInProgress) return;
+    setState(() => _bookingInProgress = true);
     try {
       await _repo.book(
         slotId: slot.id,
@@ -107,8 +110,12 @@ class _SlotBoardState extends State<SlotBoard> {
       if (mounted) _say(e.message);
     } on FirebaseException {
       if (mounted) _say('Could not book this slot. Please refresh and try again.');
-    } catch (_) {
-      if (mounted) _say('Could not book this slot. Please try again.');
+    } catch (error) {
+      if (mounted) _say(error is DriveProApiException
+          ? 'Booking failed (HTTP ${error.statusCode}). ${error.responseBody}'
+          : 'Could not book this slot. Please try again.');
+    } finally {
+      if (mounted) setState(() => _bookingInProgress = false);
     }
   }
 
@@ -117,7 +124,13 @@ class _SlotBoardState extends State<SlotBoard> {
     return StreamBuilder<List<ScheduleSlot>>(
       stream: _stream,
       builder: (context, snap) {
-        if (snap.hasError) return const _Note('Slots could not be loaded right now. Please try again in a moment.');
+       if (snap.hasError) {
+  debugPrint('SLOT LOAD ERROR: ${snap.error}');
+  debugPrint('SLOT LOAD STACK: ${snap.stackTrace}');
+  return const _Note(
+    'Slots could not be loaded right now. Please try again in a moment.',
+  );
+}
         if (!snap.hasData) return const Padding(padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator()));
         final all = snap.data!.where((s) => s.status == 'available' || s.status == 'booked').toList();
         if (all.isEmpty) return const _Note('No driving slots are scheduled yet. Please check back soon.');
